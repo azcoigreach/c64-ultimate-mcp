@@ -794,10 +794,25 @@ async def list_tools() -> list[Tool]:
     ]
 
 
+# Device access is exclusive by default, including new tools. Local conversions
+# and file operations do not need the C64. REU tools acquire the same lock in
+# reu.execute so direct callers are covered and offline images stay independent.
+_LOCAL_TOOLS = frozenset({
+    "assemble_asm", "write_prg_from_hex", "tokenize_basic", "tokenize_basic_file",
+    "graphics_convert_bitmap", "graphics_convert_sprites", "graphics_analyze",
+})
+
+
 @app.call_tool()
 async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageContent | EmbeddedResource]:
-    """Handle tool calls for C64 Ultimate operations."""
-    
+    """Keep each device operation together, even when it makes several requests."""
+    if name.startswith("reu_") or name in _LOCAL_TOOLS:
+        return await _dispatch_tool(name, arguments)
+    async with reu.MACHINE_LOCK:
+        return await _dispatch_tool(name, arguments)
+
+
+async def _dispatch_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageContent | EmbeddedResource]:
     try:
         result = None
         

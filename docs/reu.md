@@ -68,7 +68,9 @@ Both write operations require `confirm_write: true` and must fit entirely inside
 | `$C100–$C1FF` | Transfer buffer |
 | `$C200–$C2FF` | Backup for a temporary test |
 
-The server serializes requests within one process. It checks the signature, heartbeat and idle tokens, stages and verifies any payload, checks the address and token, then publishes the command last. The helper disables IRQs during DMA and publishes completion before returning to idle. The server checks ownership again after reading the result. Reads over 256 bytes use multiple transfers and can span banks. They are not atomic snapshots.
+Within one MCP process, all device tools share a lock. A live REU call holds it from the configuration check through the final readback, including scratch restoration and guard verification. Memory writes, resets and program launches wait their turn. A multi-step launch also finishes its keyboard writes before an REU call can start. Offline image reads and local conversions do not take the lock. Other server processes and direct device clients remain independent.
+
+The server checks the signature, heartbeat and idle tokens, stages and verifies any payload, checks the address and token, then publishes the command last. The helper disables IRQs during DMA and publishes completion before returning to idle. The server checks ownership again after reading the result. Reads over 256 bytes use multiple transfers and can span banks. They are not atomic snapshots.
 
 STASH runs hardware COMPARE followed by FETCH. The server checks the returned bytes independently. The temporary test inverts each original byte and uses the same write path. The helper backs up the original bytes first, restores them and runs a second COMPARE before acknowledging, even if the network reply is lost. The host then rereads the interval and its available neighbors. The test CRC describes the test pattern read back before restoration.
 

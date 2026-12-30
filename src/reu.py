@@ -15,7 +15,7 @@ PAGE = 256
 MAX_READ = 4096
 SIZES = {**{f"{n} KB": n * 1024 for n in (128, 256, 512)},
          **{f"{n} MB": n * 1024**2 for n in (1, 2, 4, 8, 16)}}
-LOCK = asyncio.Lock()
+MACHINE_LOCK = asyncio.Lock()
 
 
 def detect(response):
@@ -272,7 +272,8 @@ async def execute(name, args, get, put):
         return detect(await get("/v1/configs/" + quote(CATEGORY)))
 
     if name == "reu_detect":
-        return await hardware()
+        async with MACHINE_LOCK:
+            return await hardware()
     commands = {"reu_read": FETCH, "reu_checksum": FETCH, "reu_verify": FETCH,
                 "reu_compare": COMPARE, "reu_write": STASH, "reu_test": TEST}
     if name not in commands:
@@ -300,7 +301,7 @@ async def execute(name, args, get, put):
     elif source == "reader" and "image" not in args:
         if os.getenv("C64_REU_READER") != "1":
             raise ValueError("Dedicated reader disabled. See the REU guide before opting in.")
-        async with LOCK:
+        async with MACHINE_LOCK:
             config = await hardware()
             if not config["enabled"]:
                 raise ValueError("REU is disabled or in GeoRAM mode")

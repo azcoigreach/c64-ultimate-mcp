@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import reu
@@ -290,3 +291,94 @@ class VerifiedDMA(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(test["verified"])
         self.assertEqual(read["data"], original)
         self.assertEqual(self.fake.writes, [8, 6, 5]*4)
+
+
+@patch.dict(os.environ, {"C64_REU_READER": "1", "C64_REU_WRITE_RANGE": "00FFF0-01000F"})
+class MachineSession(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        # Contended asyncio locks belong to the test's isolated event loop.
+        lock = patch.object(reu, "MACHINE_LOCK", asyncio.Lock())
+        lock.start()
+        self.addCleanup(lock.stop)
+        self.fake = FakeReader()
+
+    async def test_machine_calls_wait_for_scratch_verification(self):
+        staged, resume = asyncio.Event(), asyncio.Event()
+        operations = []
+
+        async def put(path, **params):
+            if path == "/v1/machine:writemem" and params != {"address": "C100", "data": "aa"}:
+                if params == {"address": "C005", "data": "04"}:
+                    staged.set()
+                    await resume.wait()
+                return await self.fake.put(path, **params)
+            operations.append((path, self.fake.box[7]))
+            return {"errors": []}
+
+        args = dict(source="reader", address="00FFF0", length=32, confirm_write=True)
+        with patch.object(server, "api_get", self.fake.get), patch.object(server, "api_put", put):
+            scratch = asyncio.create_task(server.call_tool("reu_test", args))
+            await asyncio.wait_for(staged.wait(), 2)
+            write = asyncio.create_task(server.call_tool("write_memory", {"address": "C100", "data": "aa"}))
+            reset = asyncio.create_task(server.call_tool("reset_machine", {}))
+            await asyncio.sleep(0)  # Let both contenders reach the dispatcher.
+            resume.set()
+            result, _, _ = await asyncio.wait_for(asyncio.gather(scratch, write, reset), 2)
+
+        self.assertTrue(json.loads(result[0].text)["verified"])
+        # Token 3 is the final FETCH of the original bytes and both guards.
+        self.assertEqual(operations, [("/v1/machine:writemem", 3), ("/v1/machine:reset", 3)])
+
+    async def test_reu_waits_for_entire_program_launch(self):
+        loading, resume = asyncio.Event(), asyncio.Event()
+        events = []
+
+        async def post(path, **params):
+            loading.set()
+            await resume.wait()
+            return {"errors": []}
+
+        async def put(path, **params):
+            if params["address"] in ("00C6", "0277"):
+                events.append(params["address"])
+                return {"errors": []}
+            return await self.fake.put(path, **params)
+
+        async def get(path, **params):
+            if path.startswith("/v1/configs/"):
+                events.append("REU")
+            return await self.fake.get(path, **params)
+
+        assembly = SimpleNamespace(success=True, prg_hex="010860")
+        with (patch.object(server, "assemble_source", return_value=assembly),
+              patch.object(server, "api_post", post), patch.object(server, "api_put", put),
+              patch.object(server, "api_get", get)):
+            launch = asyncio.create_task(server.call_tool("assemble_and_run_asm", {"source": "rts"}))
+            await asyncio.wait_for(loading.wait(), 2)
+            args = dict(source="reader", address="00FFF0", length=1)
+            read = asyncio.create_task(server.call_tool("reu_read", args))
+            await asyncio.sleep(0)
+            resume.set()
+            _, result = await asyncio.wait_for(asyncio.gather(launch, read), 2)
+
+        self.assertIn("data", json.loads(result[0].text))
+        self.assertEqual(events, ["00C6", "0277", "00C6", "REU"])
+
+    async def test_offline_image_does_not_wait_for_machine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / "offline.reu"
+            image.write_bytes(bytes(128 * 1024))
+            args = dict(source="image", image=str(image), address="00FFF0", length=1)
+            async with reu.MACHINE_LOCK:
+                result = await asyncio.wait_for(server.call_tool("reu_read", args), 1)
+            self.assertEqual(json.loads(result[0].text)["data"], "00")
+
+    async def test_cancelled_reset_never_reaches_machine(self):
+        with patch.object(server, "api_put", AsyncMock()) as put:
+            async with reu.MACHINE_LOCK:
+                reset = asyncio.create_task(server.call_tool("reset_machine", {}))
+                await asyncio.sleep(0)
+                reset.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await reset
+            put.assert_not_awaited()
