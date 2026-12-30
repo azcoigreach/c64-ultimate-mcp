@@ -1,14 +1,16 @@
-; Dedicated C64U REU inspector. BASIC SYS 2061. No STASH or SWAP command.
-; Assemble as documented in docs/reu.md. Requires default I/O mapping.
-; This PRG owns the machine until Q or reset. Do not run alongside other DMA.
+; Dedicated C64U mailbox. BASIC SYS 2061, normal I/O mapping, no other REU users.
+; Build without SELFTEST for interactive use. See docs/reu.md before running.
 .setcpu "6502"
-box   = $c000
-pulse = box+4
-state = box+5
-req   = box+6
-done  = box+7
-addr  = box+8
-buf   = $c100
+box    = $c000
+pulse  = box+4
+state  = box+5
+req    = box+6
+done   = box+7
+addr   = box+8
+count  = box+11          ; 0 encodes 256, never a zero-length DMA
+result = box+12          ; 0 pass, 1 mismatch, 2 error, 3 restore failed
+buf    = $c100
+backup = $c200
 
 header:
 .word $0801
@@ -18,12 +20,16 @@ header:
 endline: .word 0
 .assert * - header = 14, error, "Bad SYS header"
 start:
+    cld
     lda #0
-    ldx #10
+    ldx #12
 clear:
     sta box,x
     dex
     bpl clear
+.ifdef SELFTEST
+    jmp diagnostic
+.endif
     ldx #0
 print:
     lda message,x
@@ -39,50 +45,134 @@ copy:
     dex
     bpl copy
 loop:
-    lda $a2             ; low KERNAL jiffy byte, updated by normal IRQ
+    lda $a2
     sta pulse
     lda state
-    cmp #1
-    beq fetch
-    jsr $ffe4           ; GETIN
-    cmp #$51            ; Q
+    bne handle
+    jsr $ffe4
+    cmp #$51                ; Q
     bne loop
     lda #0
     sta box
     rts
-fetch:
+handle:
     sei
+    lda req
+    cmp done
+    beq invalid
+    jsr dispatch
+    jmp finish
+invalid:
+    lda #2
+finish:
+    sta result
+    lda req
+    sta done
     lda #0
-    sta $df09           ; disable REU interrupts
-    sta $df0a           ; increment both addresses
+    sta state              ; completion published last
+    cli
+    jmp loop
+
+; Caller has disabled IRQs. One transaction, including any restoration, runs
+; to completion without waiting for another host command.
+dispatch:
+    lda state
+    cmp #1
+    beq fetch
+    cmp #2
+    beq write
+    cmp #3
+    beq compare
+    cmp #4
+    beq selfcheck
+    lda #2
+    rts
+selfcheck:
+    ldy #>backup
+    lda #$91
+    jsr dma
+    bne return
+    jsr write
+    pha
+    ldy #>backup
+    lda #$90
+    jsr dma
+    bne restore_error
+    ldy #>backup
+    lda #$93
+    jsr dma
+    bne restore_error
+    pla
+    rts
+restore_error:
+    pla
+    lda #3
+    rts
+write:
+    ldy #>buf
+    lda #$90
+    jsr dma
+    bne return
+compare:
+    ldy #>buf
+    lda #$93
+    jsr dma
+    pha                    ; retain hardware comparison independently of FETCH
+    jsr fetch
+    bne read_error
+    pla
+return:
+    rts
+read_error:
+    pla
+    lda #2
+    rts
+fetch:
+    ldy #>buf
+    lda #$91
+; A = immediate REU command, Y = C64 page. Reset every DMA field each time,
+; since a failed COMPARE can leave a partially advanced transfer.
+dma:
+    pha
+    lda #0
+    sta $df09
+    sta $df0a
     sta $df02
-    sta $df07
-    lda #>buf
-    sta $df03
-    lda #1              ; $0100 bytes
-    sta $df08
+    sty $df03
     ldx #2
 setaddr:
     lda addr,x
     sta $df04,x
     dex
     bpl setaddr
-    lda $df00           ; discard previous status
-    lda #$91            ; execute FETCH immediately
+    lda count
+    sta $df07
+    cmp #1
+    lda #0
+    bcs :+
+    lda #1
+:
+    sta $df08
+    lda $df00
+    pla
     sta $df01
     lda $df00
-    and #$60            ; end of block, no verify error
+    and #$60
     cmp #$40
-    bne failed
-    lda req
-    sta done
-    lda #0
-    beq complete
-failed:
+    beq success
+    and #$20
+    beq error
+    lda #1
+    rts
+error:
     lda #2
-complete:
-    sta state           ; publish completion last
-    cli
-    jmp loop
-magic: .byte "REU1"
-message: .byte 13, "REU READER   Q TO QUIT", 13, 0
+    rts
+success:
+    lda #0
+    rts
+
+magic: .byte "REU2"
+message: .byte 13, "REU2 READY   Q TO QUIT", 13, 0
+.ifdef SELFTEST
+.include "reu_diagnostic.inc"
+.endif

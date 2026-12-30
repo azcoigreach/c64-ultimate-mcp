@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,8 @@ class Ranges(unittest.TestCase):
             self.assertFalse(r["capacity_tested"])
         for mode in ("Disabled", "GeoRAM Mode"):
             self.assertFalse(reu.detect(config(mode))["enabled"])
-        for error in ({}, {"errors": ["offline"]}, config(size="1 GB")):
+        for error in ({}, {reu.CATEGORY: None}, {"errors": ["offline"]},
+                      config(size="1 GB"), config(size=[])):
             with self.assertRaises(ValueError):
                 reu.detect(error)
 
@@ -48,16 +50,17 @@ class Ranges(unittest.TestCase):
             subprocess.run(["ld65", "-t", "none", "-S", "0x07ff", obj, "-o", prg], check=True)
             raw = prg.read_bytes()
             self.assertEqual(raw[:14], bytes.fromhex("01080b080a009e32303631000000"))
-            self.assertIn(b"REU1", raw)
-            self.assertIn(bytes.fromhex("a9918d01df"), raw)
+            self.assertIn(b"REU2", raw)
+            self.assertIn(bytes.fromhex("a991"), raw)
 
 
 class FakeReader:
     """A protocol double with 128 KiB of address-dependent data."""
     def __init__(self):
-        self.box = bytearray(b"REU1" + bytes(7))
+        self.box = bytearray(b"REU2" + bytes(9))
         self.writes = []
-        self.memory = bytes(i // 65536 ^ (i & 255) for i in range(131072))
+        self.page = bytearray(256)
+        self.memory = bytearray(i // 65536 ^ (i & 255) for i in range(131072))
         self.mode = "ok"
 
     async def get(self, path, **params):
@@ -79,6 +82,14 @@ class FakeReader:
         return {"data": raw.hex()}
 
     async def put(self, path, address, data):
+        if int(address, 16) >= reu.BUFFER:
+            start = int(address, 16) - reu.BUFFER
+            block = bytes.fromhex(data)
+            assert len(block) <= 128
+            self.page[start:start+len(block)] = block
+            if self.mode == "bad_stage":
+                self.page[start] ^= 1
+            return {"errors": []}
         index = int(address, 16) - reu.BOX
         self.writes.append(index)
         if self.mode == "error":
@@ -86,10 +97,29 @@ class FakeReader:
         raw = bytes.fromhex(data)
         self.box[index:index+len(raw)] = raw
         if index == 5 and self.mode != "timeout":
-            offset = int.from_bytes(self.box[8:], "little")
-            self.page = self.memory[offset:offset+256]
+            offset = int.from_bytes(self.box[8:11], "little")
+            length = self.box[11] or 256
+            region = slice(offset, offset+length)
+            saved = self.memory[region]
+            command = self.box[5]
+            if command in (reu.STASH, reu.TEST):
+                self.memory[region] = self.page[:length]
+                if self.mode == "mismatch":
+                    self.memory[offset] ^= 1
+            mismatch = command != reu.FETCH and self.page[:length] != self.memory[region]
+            self.page[:length] = self.memory[region]
+            if command == reu.TEST:
+                if self.mode != "restore_error":
+                    self.memory[region] = saved
+                if self.mode == "guard":
+                    self.memory[offset-1] ^= 1
             self.box[7] = self.box[6]
-            self.box[5] = 2 if self.mode == "dma" else 0
+            self.box[12] = 2 if self.mode == "dma" else int(mismatch)
+            if self.mode == "restore_error" and command == reu.TEST:
+                self.box[12] = 3
+            self.box[5] = 0
+            if self.mode == "lost_ack" and command == reu.TEST:
+                raise ConnectionError("lost reply")
         return {"errors": []}
 
 
@@ -98,7 +128,8 @@ class Operations(unittest.IsolatedAsyncioTestCase):
     async def test_tools(self):
         tools = await server.list_tools()
         self.assertEqual(len({t.name for t in tools}), len(tools))
-        self.assertTrue({"reu_read", "reu_checksum", "reu_verify", "reu_detect", "read_memory"}
+        self.assertTrue({"reu_read", "reu_checksum", "reu_verify", "reu_detect",
+                         "reu_compare", "reu_test", "reu_write", "read_memory"}
                         <= {t.name for t in tools})
         with patch.object(server, "api_get", AsyncMock(return_value=config())):
             r = await server.call_tool("reu_detect", {})
@@ -168,4 +199,94 @@ class Operations(unittest.IsolatedAsyncioTestCase):
             fake = FakeReader()
             fake.mode = mode
             with self.subTest(mode=mode), self.assertRaises((RuntimeError, TimeoutError)):
-                await reu.fetch_pages(fake.get, fake.put, 0, 256, 131072)
+                await reu.Mailbox(fake.get, fake.put, 131072).fetch(0, 256)
+
+
+@patch.dict(os.environ, {"C64_REU_READER": "1", "C64_REU_WRITE_RANGE": "00FF80-01FFFF"})
+class VerifiedDMA(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.fake = FakeReader()
+
+    async def call(self, name, address="00FFF0", **options):
+        return await reu.execute(name, dict(source="reader", address=address, **options),
+                                 self.fake.get, self.fake.put)
+
+    async def test_write_and_compare_across_boundary(self):
+        expected = bytes(range(256))
+        original = self.fake.memory[:]
+        result = await self.call("reu_write", data=expected.hex(), confirm_write=True)
+        self.assertTrue(result["verified"])
+        original[0xfff0:0x100f0] = expected
+        self.assertEqual(self.fake.memory, original)
+        self.assertTrue((await self.call("reu_compare", expected=expected.hex()))["verified"])
+        expected = bytearray(expected)
+        expected[16] ^= 1
+        mismatch = await self.call("reu_compare", expected=expected.hex())
+        self.assertFalse(mismatch["verified"])
+        self.assertFalse(mismatch["compare_passed"])
+        self.assertEqual(mismatch["mismatches"][0]["address"], "010000")
+        self.assertEqual(self.fake.memory, original)
+
+    async def test_bad_write(self):
+        self.fake.mode = "mismatch"
+        r = await self.call("reu_write", data="A0", confirm_write=True)
+        self.assertFalse(r["verified"])
+        self.assertEqual(r["mismatch_count"], 1)
+
+    async def test_denied(self):
+        for address, payload, confirm in (("00FF7F", "10", True), ("01FFFF", "ABCD", True),
+                                          ("00FFF0", "00", False), ("00FFF0", "CC"*257, True),
+                                          ("00FFF0", "ABC", True), ("00FFF0", "00", 1)):
+            with self.assertRaises(ValueError):
+                await self.call("reu_write", address, data=payload, confirm_write=confirm)
+        with patch.dict(os.environ, {"C64_REU_WRITE_RANGE": ""}), self.assertRaises(ValueError):
+            await self.call("reu_test", length=1, confirm_write=True)
+        self.assertEqual(self.fake.writes, [])
+
+    async def test_diagnostic_restores_guards(self):
+        for address, length, guards in (("00FFF0", 32, 2), ("01FFFF", 1, 1), ("010000", 256, 2)):
+            original = self.fake.memory[:]
+            r = await self.call("reu_test", address, length=length, confirm_write=True)
+            self.assertTrue(r["verified"] and r["restored"] and r["guards_intact"])
+            self.assertEqual(r["guards_checked"], guards)
+            self.assertEqual(original, self.fake.memory)
+
+    async def test_guard_and_compare_faults(self):
+        for mode in ("guard", "mismatch"):
+            self.fake.mode = mode
+            r = await self.call("reu_test", length=16, confirm_write=True)
+            self.assertFalse(r["verified"])
+            self.assertTrue(r["restored"])
+            self.assertEqual(r["guards_intact"], mode != "guard")
+
+    async def test_never_issue_after_staging_error(self):
+        self.fake.mode = "bad_stage"
+        with self.assertRaisesRegex(RuntimeError, "Staging"):
+            await self.call("reu_write", data="AA", confirm_write=True)
+        self.assertEqual(self.fake.writes, [])
+
+    async def test_lost_reply(self):
+        self.fake.mode = "lost_ack"
+        original = self.fake.memory[:]
+        with self.assertRaises(ConnectionError):
+            await self.call("reu_test", length=8, confirm_write=True)
+        self.assertEqual(original, self.fake.memory)
+
+    async def test_restore_error_blocks_further_transfers(self):
+        self.fake.mode = "restore_error"
+        with self.assertRaisesRegex(RuntimeError, "RESTORE FAILED"):
+            await self.call("reu_test", length=8, confirm_write=True)
+        issued = list(self.fake.writes)
+        with self.assertRaisesRegex(RuntimeError, "RESTORE FAILED"):
+            await self.call("reu_compare", expected="AA")
+        self.assertEqual(self.fake.writes, issued)
+
+    async def test_concurrent_read_waits_for_restoration(self):
+        original = self.fake.memory[0xfff0:0x10010].hex()
+        test, read = await asyncio.gather(
+            self.call("reu_test", length=32, confirm_write=True),
+            self.call("reu_read", length=32),
+        )
+        self.assertTrue(test["verified"])
+        self.assertEqual(read["data"], original)
+        self.assertEqual(self.fake.writes, [8, 6, 5]*4)

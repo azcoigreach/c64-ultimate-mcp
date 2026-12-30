@@ -24,9 +24,32 @@ reset:
 load:
     lda reader,x
     sta $0801,x
+    lda reader+$100,x
+    sta $0901,x
+    lda reader+$200,x
+    sta $0a01,x
+    lda reader+$300,x
+    sta $0b01,x
     inx
     bne load
+    lda #7
+    sta $c01f
     jsr $080d
+.ifdef SELFTEST
+    lda $c01e
+    cmp #$a5
+    bne fail
+    lda $c011
+    cmp #7
+    bne fail
+    ldx #7
+verify:
+    lda $c020,x
+    cmp expected,x
+    bne fail
+    dex
+    bpl verify
+.endif
     lda $c000
     bne fail
     lda #0
@@ -35,12 +58,18 @@ fail:
     lda #$ff
     sta $d7ff
     jmp fail
+.ifdef ALIAS
+expected: .byte 0,0,0,5,$ff,$ff,$ff,$ff
+.else
+expected: .byte 0,0,0,0,15,0,0,0
+.endif
 getin:
     inc $a2
     lda $c000
     cmp #'R'
     bne fail
     lda $c005
+    ora $c00c
     bne fail
     lda $c0ff
     cmp #$5a

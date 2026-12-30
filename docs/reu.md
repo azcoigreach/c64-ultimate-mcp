@@ -13,7 +13,7 @@ Files stay in browser memory. Clearing a comparison or loading a new current ima
 
 ## MCP tools
 
-Use the server from this checkout. The original C64 `read_memory` and `write_memory` tools address C64 memory only. The new tools accept REU byte offsets in hex, without prefixes, and decimal lengths from 1 through 4096 bytes. A bank is 65536 bytes. Bank 01, offset 0020 maps to address `010020`.
+Use the server from this checkout. The original C64 `read_memory` and `write_memory` tools address C64 memory only. The new tools accept REU byte offsets in hex, without prefixes, and decimal lengths. Reads, checksums and verification accept 1–4096 bytes. Each hardware compare, write or test accepts 1–256 bytes. A bank is 65536 bytes. Bank 01, offset 0020 maps to address `010020`.
 
 | Tool | Example JSON arguments |
 | --- | --- |
@@ -21,31 +21,83 @@ Use the server from this checkout. The original C64 `read_memory` and `write_mem
 | `reu_read` | `{"source":"image","image":"/tmp/episode.reu","address":"00FFF0","length":64}` |
 | `reu_checksum` | `{"source":"image","image":"/tmp/episode.reu","address":"010000","length":4096}` |
 | `reu_verify` | `{"source":"image","image":"/tmp/episode.reu","address":"010000","expected":"53544154494F4E203634"}` |
+| `reu_compare` | `{"source":"reader","address":"00FFF0","expected":"5354"}` |
+| `reu_test` | `{"source":"reader","address":"00FFF0","length":32,"confirm_write":true}` |
+| `reu_write` | `{"source":"reader","address":"00FFF0","data":"5354","confirm_write":true}` |
+
+**The last example permanently overwrites two bytes.** Reserve space and save the originals before using it. The test temporarily changes memory and attempts to restore it.
 
 Detection reads configuration only. It reports `capacity_tested: false`. Image paths are local to the MCP server. Full raw images must be 128, 256 or 512 KiB or 1, 2, 4, 8 or 16 MiB. The server returns an eight-digit CRC32 for the requested range. Verification compares every byte, returns a count and lists up to 16 mismatches with absolute addresses. Read smaller ranges to drill down.
 
-## Experimental hardware reader
+## Dedicated hardware session
 
-**Use only in a dedicated session.** Running the PRG replaces the current BASIC program and uses the REU controller. Save any work first. For an already running application, use a saved image instead. No tool automatically installs the reader. The reader performs FETCH only, with no REU writes. Its host requests do write to C64 RAM.
+Running a PRG replaces the current BASIC program. Save your work and a full REU image first. Reserve C64 RAM at `$C000–$C2FF`. Save those bytes and record the C64U speed register `$D031` before loading a PRG. On the test machine, launching a PRG reset the speed setting. Use a single client, normal I/O mapping, KERNAL IRQs and no other REU or DMA users. The helper takes over the controller registers and disables REU interrupts. It does not restore prior controller state. For a running application, inspect a saved image instead.
 
-Build with cc65 from the repository root.
+Build both programs with cc65 from the repository root. Only the second build runs a test automatically.
 
 ```sh
 mkdir -p build
 ca65 examples/reu_reader.s -o build/reader.o
 ld65 -t none -S 0x07ff build/reader.o -o build/reader.prg
+ca65 -D SELFTEST examples/reu_reader.s -o build/diagnostic.o
+ld65 -t none -S 0x07ff build/diagnostic.o -o build/diagnostic.prg
 ```
 
-1. Check the configured REU size and ensure REU mode, normal KERNAL IRQs and I/O mapping are active. Use a disposable test session with known REU data. Run the PRG and wait for the REU READER message. Do not use a competing DMA client.
-2. Set `C64_REU_READER=1` in the environment of this checkout's server and restart it. Set the correct `C64_ULTIMATE_HOST` for the test machine. Only one MCP server should use the helper. The Python lock serializes reader requests within one process.
-3. Use `reu_read` with `{"source":"reader","address":"00FFF0","length":64}`. Compare with the saved image at the same offset. On a 16 MiB unit also read `FFFFFF` with length 1. Check data with known nonuniform bytes on either side of the boundary. Reject `FFFFFF` with length 2.
-4. Once all calls finish, press **Q**. Verify that the next reader call refuses the inactive helper. Disable the opt-in after testing. If the connection fails mid-command, stop issuing requests and check the machine. Restart the helper before retrying a stuck transaction.
+### Interactive helper
 
-The helper owns `$C000–$C00A` and `$C100–$C1FF`. The header contains the four-byte REU1 signature, a jiffy heartbeat, state, request ID, completion ID and little-endian 24-bit source. The host publishes the address and token before state 1. The reader fetches 256 bytes, checks end-of-block status and publishes the matching token before state 0. State 2 indicates failure. Near the upper limit, the final page is fetched and sliced to avoid wrapping. The host rechecks ownership after reading. Multiple pages are separate transfers, not an atomic snapshot.
+1. Use `reu_detect` to check that the configured REU is enabled. Run `reader.prg` and wait for **REU2 READY**. No tool installs the helper automatically.
+2. Set `C64_ULTIMATE_HOST` and `C64_REU_READER=1` on the MCP server from this checkout. Restart that server. Leave `C64_REU_WRITE_RANGE` unset for read-only REU access. Even reads use C64 scratch RAM.
+3. Call `reu_read` with `{"source":"reader","address":"00FFF0","length":32}`. Save the returned hex. Use it as `expected` in `reu_compare`. Flip byte 16 (zero-based) in the expected data and compare again. Expect one mismatch at `010000`. On a 16 MiB unit check `FFFFFF` with length 1. Length 2 must fail.
+4. For a temporary test, choose a disposable REU interval, for example `C64_REU_WRITE_RANGE=00FFF0-01000F` (hex, inclusive). Restart the server with that setting. Run the `reu_test` example within that interval. Expect `verified`, `compare_passed`, `restored` and `guards_intact` to be true. Check `guards_checked` for two neighbors, or one at either end of memory.
+5. To exercise `reu_write` without retaining changes, supply the **original** hex read in step 3 as `data` at the same address. Confirm the hardware comparison and readback, then repeat the original read. A normal write persists even if verification fails.
+6. After calls finish successfully, press **Q**. Check for BASIC READY, restore saved C64 scratch bytes and the original speed, and verify both by reading them back. Disable the server opt-ins. The helper does not perform this cleanup for you.
 
-The reader assumes exclusive control of REU registers and disables REU interrupts for its transfers. It does not restore earlier controller state. The signature and heartbeat screen out stale RAM after reset but cannot protect against concurrent resets, unrelated memory writes or a second client. The VICE test covers assembly and DMA with a test ROM. It does not validate the physical C64U network path, jiffy timing or a particular firmware release.
+Both write operations require `confirm_write: true` and must fit entirely inside the reserved interval and configured capacity. These checks apply to the Python REU tools. Other software with direct access to C64 RAM can bypass the mailbox protocol. Use a trusted, exclusive session.
 
-## Tests
+### Mailbox protocol
+
+| Address | Purpose |
+| --- | --- |
+| `$C000–$C003` | ASCII REU2, invalidated on exit |
+| `$C004` | Jiffy heartbeat |
+| `$C005` | Idle 0, FETCH 1, STASH 2, COMPARE 3, temporary test 4 |
+| `$C006–$C007` | Request and completion tokens |
+| `$C008–$C00A` | 24-bit little-endian REU address |
+| `$C00B` | Byte count, zero encodes 256 |
+| `$C00C` | Success 0, mismatch 1, DMA error 2, restoration failure 3 |
+| `$C100–$C1FF` | Transfer buffer |
+| `$C200–$C2FF` | Backup for a temporary test |
+
+The server serializes requests within one process. It checks the signature, heartbeat and idle tokens, stages and verifies any payload, checks the address and token, then publishes the command last. The helper disables IRQs during DMA and publishes completion before returning to idle. The server checks ownership again after reading the result. Reads over 256 bytes use multiple transfers and can span banks. They are not atomic snapshots.
+
+STASH runs hardware COMPARE followed by FETCH. The server checks the returned bytes independently. The temporary test inverts each original byte and uses the same write path. The helper backs up the original bytes first, restores them and runs a second COMPARE before acknowledging, even if the network reply is lost. The host then rereads the interval and its available neighbors. The test CRC describes the test pattern read back before restoration.
+
+**On a timeout, disconnect, or error, stop issuing requests.** A timeout leaves the outcome uncertain. Inspect the command, tokens and status before taking action. Preserve the backup at `$C200` and the original image before restarting or reusing scratch memory. A failed restoration blocks subsequent transfers. If the host finds different bytes after the helper reports restoration, it returns the original range in `recovery_hex`. A power loss, reset or competing client can defeat restoration.
+
+## Physical C64U diagnostic
+
+**Only run `diagnostic.prg` on a dedicated 16 MiB C64U with C64U Turbo Registers enabled.** It runs immediately and independently of the server write range. It temporarily changes 320 distinct REU bytes per pass and the speed register. This is a sampling test. No destructive fill of the entire REU is included.
+
+1. Follow the dedicated-session backup steps above. Reserve `$00FFF0–$01000F`, `$FFFFE0–$FFFFFF` and offset `$7FFF` in each of the 256 banks. Run the diagnostic with no interactive helper active.
+2. Wait for READY. Read 24 bytes from C64 `$C010`. Require `$C01E = A5` and identical entry and exit speed values in `$C010` and `$C011`. Compare these with the pre-load setting separately.
+3. Decode the two four-byte rows at `$C020` and `$C024`. The first byte is speed readback (low nibble 0 then F). The remaining three bytes report the bank crossing, final range and alias check, respectively. Require all three to be zero in both rows. Codes 1–3 match the mailbox results, 4 signals a data, guard or negative comparison failure, 5 signals a bank marker or read failure, and FF means the step did not run.
+4. Each boundary check writes a known pattern, checks COMPARE and FETCH, restores the originals and checks them again. It also exercises a deliberate mismatch and checks adjacent bytes and a buffer sentinel. The alias check saves all 256 originals before writing distinct markers, checks all banks, restores all banks and rereads them. If a step fails, save the results and backup page before further action.
+5. After success, restore the saved C64 scratch RAM and pre-load clock setting and verify them. Keep the REU image until verification is complete.
+
+### Physical results for PR 19
+
+A 16 MiB PAL C64U running JiffyDOS returned completion marker `A5` and the following rows. The speed column records register values. No independent clock measurement was made.
+
+| Setting | Speed | Crossing | Final range | Bank markers |
+| --- | --- | --- | --- | --- |
+| Normal | 00 | 00 | 00 | 00 |
+| Turbo | 0F | 00 | 00 | 00 |
+
+The loader changed `$D031` from `0F` to `00` before entry. The diagnostic restored its entry value of `00`. The pre-load value `0F` was restored and verified separately.
+
+The branch's Python code also ran against the interactive helper through the existing MCP configuration and memory tools. Hardware COMPARE caught a single deliberate difference at `$010000`. A 32-byte temporary test spanning the bank boundary passed with both guards intact. Writing the original bytes back through `reu_write` passed COMPARE and FETCH. A separate read matched the original and a one-byte read succeeded at `$FFFFFF`. The session ended at BASIC READY with the original 768 bytes of C64 scratch RAM verified.
+
+## Automated tests
 
 From the checkout with the project's Python requirements installed, run
 
@@ -55,10 +107,6 @@ node tests/inspector.test.cjs
 python3 test_basic_workflow.py
 ```
 
-The assembly test needs ca65 and ld65. The emulator test additionally needs x64sc. Both skip if their dependencies are unavailable. VICE uses a temporary test ROM assembled from [reader_rom.s](../tests/reader_rom.s), a synthetic image and isolated state. The ROM substitutes a host for GETIN and checks the cross-bank data, final byte, buffer guards and clean exit. The Node tests cover the inspector data model and script syntax. Visual checks are separate.
+The assembly test needs ca65 and ld65. Emulation additionally needs x64sc. Check the test output for skips. VICE uses an isolated test ROM from [reader_rom.s](../tests/reader_rom.s) and a synthetic REU image. It checks FETCH, the diagnostic on 16 MiB and a deliberate alias on 8 MiB, then compares each entire image with its original. The simulated speed register is ordinary RAM. The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the inspector model and script syntax. Visual checks are separate.
 
-## Remaining work
-
-- [Verified writes and hardware comparison](https://github.com/azcoigreach/c64-ultimate-mcp/issues/8) require an explicit write path, hardware validation and restoration checks.
-- [Hardware test coverage](https://github.com/azcoigreach/c64-ultimate-mcp/issues/9) includes alias detection and repeatable checks at different CPU speeds.
-- [Live browser inspection](https://github.com/azcoigreach/c64-ultimate-mcp/issues/11) will share the Python reader and expose capture freshness.
+[Live browser inspection](https://github.com/azcoigreach/c64-ultimate-mcp/issues/11) remains a Phase 2 task.

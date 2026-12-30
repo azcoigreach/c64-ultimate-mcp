@@ -6,7 +6,7 @@ Completed milestone IDs: none
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
-| 0.1.19 | [#19](https://github.com/azcoigreach/c64-ultimate-mcp/pull/19) | REU detection, range reads, verification, experimental FETCH reader and offline memory inspector |
+| 0.1.19 | [#19](https://github.com/azcoigreach/c64-ultimate-mcp/pull/19) | REU detection, reads, verified writes, hardware comparison, scratch diagnostics and offline memory inspector |
 
 ## Development
 
