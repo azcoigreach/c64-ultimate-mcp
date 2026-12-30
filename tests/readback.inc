@@ -88,7 +88,20 @@ restore_rejected:
     jmp fail
 verify_restored:
 .ifdef TRACE
-    ; 3 + 2 + 3 + 1 events. Sequence 9 overwrote slot 0.
+    ; The first and third REU2 requests each issue STASH, COMPARE, FETCH.
+    ; Sequence 9 overwrites slot 0. Verify every retained command.
+    ldx #7
+    ldy #112
+trace_commands:
+    lda $c312,y
+    cmp expected_commands,x
+    bne restore_rejected
+    tya
+    sec
+    sbc #16
+    tay
+    dex
+    bpl trace_commands
     lda $c304
     ora $c306
     bne restore_rejected
@@ -125,3 +138,7 @@ verify_restored:
     bne restore_rejected
     lda #$51
     rts
+.ifdef TRACE
+; Physical slot order after wrap is 9, 2, 3, 4, 5, 6, 7, 8.
+expected_commands: .byte $91,$93,$91,$93,$91,$90,$93,$91
+.endif

@@ -54,3 +54,27 @@ class Trace(unittest.IsolatedAsyncioTestCase):
             dma_trace.decode(page)
         with patch.dict(os.environ, C64_DMA_TRACE="0"), self.assertRaises(ValueError):
             await reu.execute("dma_trace", args, None, None)
+
+    @patch.dict(os.environ, C64_REU_WRITE_RANGE="000000-01FFFF")
+    async def test_confirmed_failures_and_write_readback(self):
+        for mode, name, arguments in [
+                ("dma", "reu_read", dict(length=1)),
+                ("dma", "reu_write", dict(data="32", confirm_write=True)),
+                ("restore_error", "reu_test", dict(length=1, confirm_write=True))]:
+            with self.subTest(mode=mode, name=name), patch.object(reu, "MACHINE", reu.MachineSession()):
+                fake = FakeReader()
+                fake.mode = mode
+                with self.assertRaises(dma_trace.TerminalFailure):
+                    await reu.execute(name, dict(source="reader", address="0", **arguments), fake.get, fake.put)
+                self.assertEqual(reu.MACHINE.history.export()["events"][-1]["verification"], "failed")
+
+        fake = FakeReader()
+        box = reu.Mailbox(fake.get, fake.put, len(fake.memory))
+        await box.command(reu.STASH, 0, 1, b"X")
+        self.assertEqual(reu.MACHINE.history.export()["events"][-1]["verification"], "unchecked")
+        args = dict(source="reader", address="0", data="41", confirm_write=True)
+        for mode, expected in [("ok", "passed"), ("mismatch", "failed")]:
+            fake.mode = mode
+            result = await reu.execute("reu_write", args, fake.get, fake.put)
+            self.assertEqual(result["verified"], expected == "passed")
+            self.assertEqual(reu.MACHINE.history.export()["events"][-1]["verification"], expected)

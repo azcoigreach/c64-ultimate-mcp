@@ -107,9 +107,9 @@ class PendingCommand:
         status = header[12]
         if status == 3:
             self.restore_failed = True
-            raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
+            raise dma_trace.TerminalFailure("RESTORE FAILED. Stop and preserve the backup at $C200.")
         if status > 1 or (status and self.operation == FETCH):
-            raise RuntimeError("DMA failed. Check the scratch area before retrying.")
+            raise dma_trace.TerminalFailure("DMA failed. Check the scratch area before retrying.")
         return status
 
 
@@ -208,8 +208,7 @@ class Mailbox:
     async def command(self, operation, start, size, payload=None, *, expected=None):
         if operation not in dma_trace.DIRECTIONS:
             raise ValueError("Invalid REU operation")
-        return await MACHINE.history.observe(self._command, operation, start, size, payload,
-                                             payload if expected is None else expected)
+        return await MACHINE.history.observe(self._command, operation, start, size, payload, expected)
 
     async def _command(self, operation, start, size, payload):
         if not 0 <= start < start + size <= self.capacity or size > PAGE:
@@ -271,7 +270,9 @@ class Mailbox:
             before = await self.fetch(left, extent)
             # Each test byte must differ from its original, even on patterned RAM.
             expected = bytes(b ^ 0xff for b in before[offset-left:offset-left+length])
-        actual, status = await self.command(operation, offset, length, expected)
+        # REU2 STASH, COMPARE and TEST all return the independent FETCH
+        # performed after COMPARE. Staging a payload alone never verifies it.
+        actual, status = await self.command(operation, offset, length, expected, expected=expected)
         result = report(offset, actual, expected)
         result["compare_passed"] = status == 0
         result["verified"] &= status == 0

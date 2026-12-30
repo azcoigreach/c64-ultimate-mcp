@@ -25,6 +25,10 @@ def document(source, events, dropped, saturated=False):
                 saturated=saturated, coverage="Observed operations only. Other DMA is unobserved.")
 
 
+class TerminalFailure(RuntimeError):
+    """The REU2 mailbox confirmed an unsuccessful operation."""
+
+
 class History:
     def __init__(self, limit=128):
         self.records = deque(maxlen=limit)
@@ -51,6 +55,9 @@ class History:
                             event["mismatch"] = f"{start+i:06X}"
                             break
             return actual, status
+        except TerminalFailure:
+            event["verification"] = "failed"
+            raise
         finally:
             event["duration_us"] = (monotonic_ns()-begin)//1000
             self.records.append(event)

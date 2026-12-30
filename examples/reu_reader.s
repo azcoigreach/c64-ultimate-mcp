@@ -116,6 +116,7 @@ write:
     lda #$90
     jsr dma
     bne return
+    jmp compare             ; REU2 STASH always runs COMPARE and FETCH
 compare:
     ldy #>buf
     lda #$93
