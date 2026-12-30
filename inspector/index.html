@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>REU memory inspector · C64 Ultimate</title>
+<style>
+:root{color-scheme:dark;--ink:#edf2fe;--muted:#a0aec7;--edge:#2d374b;--panel:#141c2b;--mint:#78e3cb;--diff:#ffac89;--mono:ui-monospace,'DejaVu Sans Mono',monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#0b111d;color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+main{max-width:1360px;margin:auto;padding:28px clamp(12px,3vw,46px)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(21px,2.1vw,30px);font-weight:630;letter-spacing:-.8px}
+h2{font-size:16px;font-weight:620}
+header,.row,.tools,.legend,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{margin-bottom:23px}
+.brand{display:flex;gap:4px;transform:skew(-19deg);margin:0 5px}
+.brand i{background:#a6aefc;width:8px;height:31px}
+.brand i:first-child{background:var(--mint)}.brand i:last-child{background:#608ac3}
+.spacer{flex:1}
+.muted,footer,.legend{color:var(--muted);font-size:12px}
+.tag,.key{font:600 11px var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.tag{padding:6px 10px;border:1px solid #3a536d;border-radius:5px;color:#b1cfff}
+button,input,select{border:1px solid #394963;border-radius:6px;background:#1e293d;padding:8px 12px;color:var(--ink);font:inherit}
+button,select{cursor:pointer}
+button:hover:not(:disabled),select:hover{background:#334360}
+button:disabled{opacity:.38;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid white;outline-offset:2px}
+.primary{background:var(--mint);color:#092623;font-weight:650;border-color:transparent}
+.primary:hover:not(:disabled){background:#a4f2df}
+.tools{gap:8px}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:11px;min-width:0;overflow:hidden}
+.source{padding:15px 20px;display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:15px;align-items:center}
+.source>div{min-width:0}
+.source b{display:block;font:500 14px var(--mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:6px}
+.warn{color:var(--diff)}.ok{color:var(--mint)}
+#message:empty{display:none}
+#message{margin-top:12px;color:#ffd2c3}
+.layout{display:grid;grid-template-columns:minmax(345px,34%) minmax(0,1fr);gap:16px;margin:16px 0}
+.head{padding:15px 18px;justify-content:space-between;border-bottom:1px solid var(--edge);min-height:67px}
+.head button,.head input,.head select,.source button{padding:6px 9px;font-size:13px}
+input{font-family:var(--mono);text-transform:uppercase;width:9ch;background:#0c1320}
+#map{display:grid;grid-template-columns:repeat(17,1fr);gap:3px;padding:16px 18px 15px 12px;max-width:510px;margin:auto}
+.axis{font:11px var(--mono);place-self:center;color:#93a6c5}
+.bank,.swatch{aspect-ratio:1;border-radius:3px;background:#283448;border:none;padding:0;position:relative}
+.bank:disabled{background:transparent;border:1px dashed #506079}
+.filled{background:#337d88}.dense{background:#69d4bc}
+.changed{background:#f49770;color:#271b1e}
+.changed:after{content:"";width:4px;height:4px;background:#381c17;border-radius:50%;position:absolute;top:calc(50% - 2px);left:calc(50% - 2px)}
+.bank[aria-pressed=true]{outline:2px solid white;outline-offset:1px;z-index:1}
+.bank:hover:not(:disabled){background:#acd7ff}
+.legend{gap:10px;padding:0 18px 14px}
+.legend span{display:flex;gap:5px;align-items:center}
+.swatch{width:11px}
+#banknote{padding:13px 18px;border-top:1px solid var(--edge);font:12px/1.65 var(--mono);color:#bfcee5}
+#dump{position:relative;padding:12px 16px;overflow-x:auto;font:clamp(12px,1.04vw,14px)/1.5 var(--mono)}
+.line{display:grid;grid-template-columns:8ch repeat(16,minmax(3ch,1fr)) 17ch;align-items:center;min-width:74ch}
+.line:first-child{color:var(--muted);padding-bottom:7px;font-size:inherit}
+.line>span{text-align:center}
+.line>span:first-child{text-align:left;color:#94a9cd}
+.line:nth-child(even){background:#182234}
+.line.active{background:#233148}
+.line button{padding:3px 0;border:0;font:inherit;border-radius:3px;background:transparent;color:#dbe7fc}
+.line button.zero{color:#91a2bf}
+.line button.delta{background:#54302d;color:#ffc5a4;text-decoration:underline}
+.line button.selected{color:#072b2a;background:var(--mint);font-weight:700}
+.chars{text-align:right;white-space:pre;color:#a7bdda}
+.chars em{font-style:normal;color:#0c1420;background:var(--mint)}
+#dump:focus-visible{outline:1px solid var(--mint);outline-offset:-3px}
+#detail{display:grid;grid-template-columns:repeat(7,1fr);gap:14px;padding:18px 20px}
+#detail strong{font:500 18px var(--mono);display:block;margin-top:6px}
+footer{margin-top:16px;justify-content:space-between}
+footer button{background:none;border:none;padding:4px;color:var(--mint)}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}.source{grid-template-columns:1fr 1fr}#detail{grid-template-columns:repeat(4,1fr)}#map{max-width:420px}}
+@media(max-width:610px){.source{grid-template-columns:1fr}.spacer{display:none}#detail{grid-template-columns:repeat(2,1fr)}header .tools{width:100%}.head,.source{padding:12px}#dump{position:relative;padding:10px}}
+</style>
+<main>
+<header>
+  <div class="brand" aria-hidden="true"><i></i><i></i><i></i></div>
+  <h1>REU memory inspector</h1><span class="tag" id="mode">Sample</span>
+  <div class="spacer"></div>
+  <div class="tools"><button id="openRef">Compare image</button><button class="primary" id="open">Open .reu</button></div>
+  <input type="file" id="file" accept=".reu" hidden><input type="file" id="ref" accept=".reu" hidden>
+</header>
+<section class="panel source" aria-label="Image details">
+  <div><span class="key">Current image</span><b id="filename"></b></div>
+  <div><span class="key">Reference</span><b id="baseline"></b></div>
+  <div aria-live="polite"><span class="key">Differences</span><b id="diffs"></b></div>
+  <div class="tools"><button id="prev">↑ Previous</button><button id="next">↓ Next</button><button id="clear" aria-label="Remove comparison">Clear</button></div>
+</section>
+<p role="alert" id="message"></p>
+<div class="layout">
+  <section class="panel">
+    <div class="head row"><h2>Bank map</h2><span id="capacity" class="muted"></span></div>
+    <div id="map" role="group" aria-label="Banks in hex, row is high digit"></div>
+    <div class="legend"><span><i class="swatch"></i>All zero</span><span><i class="swatch filled"></i>Nonzero</span><span><i class="swatch dense"></i>≥50% nonzero</span><span><i class="swatch changed"></i>Differs</span></div>
+    <div id="banknote"></div>
+  </section>
+  <section class="panel">
+    <div class="head row">
+      <h2 id="range"></h2>
+      <form id="jump" class="tools"><label for="addr" class="muted">Hex $</label><input id="addr" maxlength="8" autocomplete="off" spellcheck="false"><button>Go</button></form>
+      <div class="tools"><select id="encoding" aria-label="Character display"><option>ASCII</option><option>PETSCII</option></select>
+        <button id="back" aria-label="Previous page">←</button><button id="forward" aria-label="Next page">→</button></div>
+    </div>
+    <div id="dump" tabindex="0" role="group" aria-label="Hex dump. Use arrow keys for bytes or Page Up and Page Down."></div>
+  </section>
+</div>
+<section class="panel" id="detail" aria-label="Selected byte" aria-live="polite"></section>
+<footer>
+<span id="build">Build 0.1.19</span>
+<span>Read-only · Local files stay on this device · Arrows move between bytes · Page Up / Down moves 256 bytes</span>
+<button id="sample">Reset to sample</button></footer>
+</main>
+<script>
+'use strict';
+const BANK=65536, MAX=256*BANK, PAGE=256;
+const hex=(value,width=2)=>value.toString(16).toUpperCase().padStart(width,'0');
+const addr=value=>'$'+hex(value,6);
+const validSize=size=>size>=2*BANK && size<=MAX && (size & (size-1))===0;
+function parseAddress(input,size){
+  const raw=input.trim().replace(/^(?:\$|0x)/i,'');
+  if(!/^[\da-f]{1,6}$/i.test(raw) || parseInt(raw,16)>=size)
+    throw Error('Enter a hex address from $000000 through '+addr(size-1)+'.');
+  return parseInt(raw,16);
+}
+function glyph(b,pet=false){
+  if(pet){
+    if(b===92)return '£';
+    if(b===94)return '↑';
+    if(b===95)return '←';
+    if(b===160)return ' ';
+    if(b===255)return 'π';
+    if(b>=96)return '·';
+  }
+  return b>=32 && b<127 ? String.fromCharCode(b) : '·';
+}
+function analyze(data,ref){
+  if(!validSize(data.length))throw Error('Use a raw .reu file of 128, 256 or 512 KiB, or 1, 2, 4, 8 or 16 MiB.');
+  if(ref && data.length!==ref.length)throw Error('The reference must have the same size as the current image.');
+  const banks=[];
+  let changes=0,first=-1;
+  for(let start=0;start<data.length;start+=BANK){
+    let used=0,diff=0;
+    for(let i=start;i<start+BANK;i++){
+      if(data[i])used++;
+      if(ref && data[i]!==ref[i]){
+        if(first===-1)first=i;
+        changes++;diff++;
+      }
+    }
+    banks.push({used,diff});
+  }
+  return {banks,changes,first};
+}
+function nextDiff(data,ref,pos,step){
+  for(let n=0;n<data.length;n++){
+    pos=(pos+step+data.length)%data.length;
+    if(data[pos]!==ref[pos])return pos;
+  }
+  return pos;
+}
+function demo(){
+  const ref=new Uint8Array(MAX);
+  for(let bank=0;bank<256;bank++){
+    const count=bank<9 ? BANK : bank%17===0 ? 24576 : bank>=32 && bank<44 ? 10000 : 0;
+    for(let i=0;i<count;i++)ref[bank*BANK+i]=(i*29+(i>>5)*7+bank*11)&255;
+  }
+  ref.set(new TextEncoder().encode('STATION 64 / EPISODE 01 / SECTOR MAP / WEST ARRAY'),0xfff0);
+  const data=ref.slice();
+  for(const i of [0xfffe,0x10000,0x10007,0x20088,0x800820,MAX-1])data[i]^=0xff;
+  return {data,ref};
+}
+const $=id=>document.getElementById(id);
+let data,ref,stats,pos=0,sourceName,refName,sample,generation=0;
+const el=(tag,text,css='')=>{
+  const node=document.createElement(tag);
+  node.textContent=text;
+  node.className=css;
+  return node;
+};
+function install(bytes,reference,name,base,isSample){
+  const info=analyze(bytes,reference);
+  data=bytes;ref=reference;stats=info;sourceName=name;refName=base;sample=isSample;
+  $('mode').textContent=sample?'Sample data':'Local file';
+  $('filename').textContent=$('filename').title=name;
+  $('baseline').textContent=$('baseline').title=refName||'None selected';
+  const count=stats.changes;
+  $('diffs').textContent=ref?(count?count.toLocaleString()+' byte'+(count===1?'':'s'):'Identical'):'No comparison';
+  $('diffs').className=ref?(count?'warn':'ok'):'';
+  $('next').disabled=$('prev').disabled=count===0;
+  $('clear').disabled=!ref;
+  $('capacity').textContent=stats.banks.length+' banks · '+data.length/1048576+' MiB';
+  const map=$('map');
+  map.replaceChildren(el('span',''));
+  for(let i=0;i<16;i++)map.append(el('span',hex(i,1),'axis'));
+  for(let b=0;b<256;b++){
+    if(!(b%16))map.append(el('span',hex(b>>4,1),'axis'));
+    const s=stats.banks[b];
+    const cell=el('button','','bank '+(!s?'':s.diff?'changed':s.used>=BANK/2?'dense':s.used?'filled':''));
+    cell.disabled=!s;
+    cell.tabIndex=-1;
+    cell.setAttribute('aria-pressed','false');
+    cell.title='Bank $'+hex(b)+(s?' · '+s.used+' nonzero bytes'+(ref?' · '+s.diff+' different':''):' · unavailable');
+    cell.setAttribute('aria-label',cell.title);
+    cell.id='b'+b;
+    cell.onclick=()=>go(b*BANK);
+    cell.onkeydown=e=>moveKey(e,b,true);
+    map.append(cell);
+  }
+  go(stats.first<0?0:stats.first);
+}
+function go(value){
+  $('message').textContent='';
+  const old=$('b'+(pos>>16));
+  old.tabIndex=-1;old.setAttribute('aria-pressed','false');
+  pos=Math.max(0,Math.min(data.length-1,value));
+  const bank=pos>>16,page=pos&~255,s=stats.banks[bank],selected=$('b'+bank);
+  selected.tabIndex=0;selected.setAttribute('aria-pressed','true');
+  $('addr').value=hex(pos,6);
+  $('range').textContent=addr(page)+' – '+addr(page+255);
+  $('back').disabled=page===0;
+  $('forward').disabled=page+PAGE===data.length;
+  $('banknote').textContent='Bank $'+hex(bank)+' · '+s.used.toLocaleString()+' nonzero bytes'+(ref?' · '+s.diff.toLocaleString()+' different':'');
+  const dump=$('dump'),labels=el('div','','line');
+  labels.append(el('span','Offset'));
+  for(let i=0;i<16;i++)labels.append(el('span',hex(i)));
+  labels.append(el('div',$('encoding').value,'chars'));
+  dump.replaceChildren(labels);
+  for(let start=page;start<page+PAGE;start+=16){
+    const row=el('div','','line'+(start===(pos&~15)?' active':''));
+    const chars=el('div','','chars');
+    row.append(el('span',addr(start)));
+    for(let i=start;i<start+16;i++){
+      const b=data[i],different=ref && ref[i]!==b;
+      const btn=el('button',hex(b),i===pos?'selected':different?'delta':b?'':'zero');
+      btn.tabIndex=-1;
+      if(i===pos)btn.id='selectedByte';
+      btn.title=addr(i)+' = $'+hex(b)+(different?' · expected $'+hex(ref[i]):'');
+      btn.setAttribute('aria-label',btn.title);
+      btn.onclick=()=>{go(i);dump.focus({preventScroll:true})};
+      row.append(btn);
+      chars.append(el(i===pos?'em':'span',glyph(b,$('encoding').value==='PETSCII')));
+    }
+    row.append(chars);dump.append(row);
+  }
+  dump.setAttribute('aria-activedescendant','selectedByte');
+  const current=$('selectedByte');
+  if(current.offsetLeft<dump.scrollLeft || current.offsetLeft+current.offsetWidth>dump.scrollLeft+dump.clientWidth){
+    dump.scrollLeft=current.offsetLeft-dump.clientWidth/2;
+  }
+  const detail=$('detail'),b=data[pos];
+  detail.replaceChildren();
+  for(const [label,text] of [['Address',addr(pos)],['Hex','$'+hex(b)],['Decimal',b],['Binary',b.toString(2).padStart(8,'0')],['ASCII',glyph(b)],['PETSCII',glyph(b,true)],['Reference',ref?'$'+hex(ref[pos]):'—']]){
+    const cell=el('div','');
+    cell.append(el('span',label,'key'),el('strong',text,label==='Reference' && ref && ref[pos]!==b?'warn':label==='Hex'?'ok':''));
+    detail.append(cell);
+  }
+}
+function moveKey(e,index,bank=false){
+  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-16,ArrowDown:16,PageUp:-256,PageDown:256}[e.key];
+  if(!step)return;
+  e.preventDefault();
+  if(!bank)return go(index+step);
+  const b=Math.max(0,Math.min(stats.banks.length-1,index+step));
+  go(b*BANK);$('b'+b).focus();
+}
+function loadSample(){
+  generation++;
+  const example=demo();
+  install(example.data,example.ref,'episode-01.reu','expected.reu',true);
+}
+async function load(input,compare){
+  const file=input.files[0];
+  input.value='';
+  if(!file)return;
+  const id=++generation;
+  try{
+    if(!/\.reu$/i.test(file.name)||!validSize(file.size))throw Error('Choose a full .reu image of 128 KiB to 16 MiB, in powers of two.');
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(id!==generation)return;
+    if(compare)install(data,bytes,sourceName,file.name,sample);
+    else install(bytes,null,file.name,'',false);
+  }catch(err){if(id===generation)$('message').textContent=err.message}
+}
+$('jump').onsubmit=e=>{
+  e.preventDefault();
+  try{go(parseAddress($('addr').value,data.length))}
+  catch(err){$('message').textContent=err.message}
+};
+$('open').onclick=()=>$('file').click();
+$('openRef').onclick=()=>$('ref').click();
+$('file').onchange=()=>load($('file'),false);
+$('ref').onchange=()=>load($('ref'),true);
+$('sample').onclick=loadSample;
+$('clear').onclick=()=>{generation++;const keep=pos;install(data,null,sourceName,'',sample);go(keep)};
+$('dump').onkeydown=e=>moveKey(e,pos);
+$('encoding').onchange=()=>go(pos);
+$('back').onclick=()=>go(pos-PAGE);
+$('forward').onclick=()=>go(pos+PAGE);
+$('prev').onclick=()=>go(nextDiff(data,ref,pos,-1));
+$('next').onclick=()=>go(nextDiff(data,ref,pos,1));
+loadSample();
+</script>
+</html>

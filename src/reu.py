@@ -1,0 +1,392 @@
+"""24-bit REU tools. A raw image and the cooperative C64 reader share one API."""
+import asyncio
+import os
+import re
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import quote
+
+from mcp.types import Tool
+
+CATEGORY = "C64 and Cartridge Settings"
+BANK = 65536
+MAX_SIZE = 256 * BANK
+PAGE = 256
+MAX_READ = 4096
+TRANSACTION_TIMEOUT = 30
+SIZES = {**{f"{n} KB": n * 1024 for n in (128, 256, 512)},
+         **{f"{n} MB": n * 1024**2 for n in (1, 2, 4, 8, 16)}}
+
+
+def detect(response):
+    """Accept both whole-category and per-item Ultimate configuration shapes."""
+    if not isinstance(response, dict):
+        raise ValueError("Invalid configuration response")
+    if response.get("errors"):
+        raise ValueError(f"REU configuration unavailable: {response['errors']}")
+    settings = response.get(CATEGORY)
+    if not isinstance(settings, dict):
+        raise ValueError("Missing or malformed REU configuration")
+
+    def current(key):
+        value = settings.get(key)
+        return value.get("current") if isinstance(value, dict) else value
+
+    mode, size = current("RAM Expansion Unit"), current("REU Size")
+    if mode not in ("Enabled", "Disabled", "GeoRAM Mode"):
+        raise ValueError("Missing or unknown REU mode")
+    enabled = mode == "Enabled"
+    if enabled and (not isinstance(size, str) or size not in SIZES):
+        raise ValueError(f"Unknown REU size: {size}")
+    capacity = SIZES[size] if enabled else 0
+    return dict(source="hardware", mode=mode, enabled=enabled,
+                capacity_bytes=capacity, banks=capacity // BANK, capacity_tested=False)
+
+
+def span(address, length, capacity=MAX_SIZE):
+    if not isinstance(address, str) or not re.fullmatch(r"[0-9A-Fa-f]{1,6}", address):
+        raise ValueError("Use 1–6 hex digits for the REU address")
+    offset = int(address, 16)
+    if type(length) is not int or not 1 <= length <= MAX_READ:
+        raise ValueError(f"Length must be 1–{MAX_READ} bytes")
+    if offset + length > capacity:
+        raise ValueError("Range exceeds REU capacity")
+    return offset
+
+
+def image_bytes(filename, address, length):
+    path = Path(filename)
+    if path.suffix.lower() != ".reu" or not path.is_file():
+        raise ValueError("Expected a local raw .reu image")
+    with path.open("rb") as handle:
+        before = os.fstat(handle.fileno())
+        if before.st_size not in SIZES.values():
+            raise ValueError("Expected a full 128 KiB–16 MiB power-of-two REU image")
+        handle.seek(span(address, length, before.st_size))
+        data = handle.read(length)
+        after = os.fstat(handle.fileno())
+        if len(data) != length or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+            raise ValueError("Image changed or truncated during read")
+        return data
+
+
+def report(offset, actual, expected=None):
+    result = dict(address=f"{offset:06X}", length=len(actual),
+                  crc32=f"{zlib.crc32(actual):08X}")
+    if expected is not None:
+        if len(actual) != len(expected):
+            raise ValueError("Short read during verification")
+        diff = [dict(address=f"{offset+i:06X}", expected=f"{want:02X}", actual=f"{got:02X}")
+                for i, (want, got) in enumerate(zip(expected, actual)) if want != got]
+        result.update(verified=not diff, mismatch_count=len(diff), mismatches=diff[:16])
+    return result
+
+
+# Dedicated reader in examples/reu_reader.s. Version 2 supports exact lengths.
+BOX = 0xC000
+BUFFER = 0xC100
+MAGIC = b"REU2"
+HEADER = 13
+FETCH, STASH, COMPARE, TEST = range(1, 5)
+
+
+@dataclass
+class PendingCommand:
+    operation: int
+    token: int
+    target: bytes
+    restore_failed: bool = False
+
+    def check_completion(self, header):
+        if header[5:12] != bytes([0, self.token, self.token]) + self.target:
+            raise RuntimeError("REU completion does not match the outstanding command")
+        status = header[12]
+        if status == 3:
+            self.restore_failed = True
+            raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
+        if status > 1 or (status and self.operation == FETCH):
+            raise RuntimeError("DMA failed. Check the scratch area before retrying.")
+        return status
+
+
+@dataclass
+class MachineSession:
+    """The hardware can outlive its caller. Access pending only under lock."""
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    pending: PendingCommand | None = None
+
+    def require_ready(self):
+        if self.pending is not None:
+            if self.pending.restore_failed:
+                raise RuntimeError("RESTORE FAILED. Device blocked. Preserve the backup at $C200.")
+            raise RuntimeError("Device blocked by an unconfirmed REU command. "
+                               "Use reu_detect to check completion before retrying.")
+
+    async def reconcile(self, get):
+        if self.pending is None:
+            return False
+        if self.pending.restore_failed:
+            self.require_ready()
+        # Read only. Never resend an ambiguous command or trust an idle flag alone.
+        try:
+            await Mailbox(get, None, MAX_SIZE).idle(self.pending)
+        except RuntimeError as exc:
+            if self.pending.restore_failed:
+                self.require_ready()
+            raise RuntimeError("Device blocked. Cannot confirm REU completion. "
+                               "Keep the helper running and preserve $C200.") from exc
+        self.pending = None
+        return True
+
+
+MACHINE = MachineSession()
+
+
+def scratch_read(args):
+    """Permit inspection of the header and backup without touching I/O registers."""
+    address, count = args.get("address"), args.get("length", 256)
+    if not isinstance(address, str) or not re.fullmatch(r"[0-9A-Fa-f]{4}", address):
+        return False
+    start = int(address, 16)
+    return type(count) is int and BOX <= start < start + count <= BOX + 0x300
+
+
+class Mailbox:
+    """One outstanding request, published only after staging and checking its data."""
+
+    def __init__(self, get, put, capacity):
+        self.get = get
+        self.put = put
+        self.capacity = capacity
+        self.pending = None
+
+    async def read(self, addr, count):
+        result = await self.get("/v1/machine:readmem", address=f"{addr:04X}", length=count)
+        raw = result.get("data")
+        if (result.get("errors") or not isinstance(raw, str) or len(raw) != 2 * count
+                or not re.fullmatch(r"[a-fA-F0-9]+", raw)):
+            raise RuntimeError(f"Invalid DMA read at ${addr:04X}: {result.get('errors')}")
+        return bytes.fromhex(raw)
+
+    async def send(self, addr, data):
+        for i in range(0, len(data), 128):
+            result = await self.put("/v1/machine:writemem", address=f"{addr+i:04X}",
+                                    data=data[i:i+128].hex())
+            if result.get("errors") != []:
+                raise RuntimeError(f"Mailbox write failed: {result}")
+
+    async def header(self):
+        raw = await self.read(BOX, HEADER)
+        if raw[:4] != MAGIC:
+            raise RuntimeError("Start the dedicated REU2 helper on the C64U first")
+        return raw
+
+    async def idle(self, pending=None):
+        header = await self.header()
+        if header[5] or header[6] != header[7]:
+            raise RuntimeError("Helper busy or incomplete request")
+        if pending is not None:
+            pending.check_completion(header)
+        elif header[12] == 3:
+            raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
+        elif header[12] > 1:
+            raise RuntimeError("Previous DMA error. Inspect the backup before restarting.")
+        for _ in range(4):
+            await asyncio.sleep(0.03)
+            fresh = await self.header()
+            if fresh[5:] != header[5:]:
+                raise RuntimeError("Helper changed ownership")
+            if fresh[4] != header[4]:
+                return fresh
+        raise RuntimeError("REU helper heartbeat stopped")
+
+    async def command(self, operation, start, size, payload=None):
+        if not 0 <= start < start + size <= self.capacity or size > PAGE:
+            raise ValueError("Invalid DMA range")
+        if operation not in (FETCH, STASH, COMPARE, TEST):
+            raise ValueError("Invalid REU operation")
+        if operation != FETCH and (not payload or len(payload) != size):
+            raise ValueError("Missing or incomplete payload")
+        fresh = await self.idle()
+        if operation != FETCH:
+            await self.send(BUFFER, payload)
+            if await self.read(BUFFER, size) != payload:
+                raise RuntimeError("Staging data mismatch. Command not issued.")
+            if (await self.header())[5:] != fresh[5:]:
+                raise RuntimeError("Lost ownership during staging")
+        token = (fresh[7] + 1) & 255
+        target = start.to_bytes(3, "little") + bytes([size % PAGE])
+        await self.send(BOX + 8, target)
+        await self.send(BOX + 6, bytes([token]))
+        staged = await self.header()
+        if staged[5:12] != bytes([0, token, fresh[7]]) + target:
+            raise RuntimeError("Request header changed. Command not issued.")
+        # A cancelled PUT may already have reached the C64. Arm before sending.
+        self.pending = PendingCommand(operation, token, target)
+        await self.send(BOX + 5, bytes([operation]))
+        for _ in range(20):
+            ready = await self.header()
+            if ready[6] != token or ready[8:12] != target:
+                raise RuntimeError("Unexpected request or stale result")
+            if ready[5] == 0 and ready[7] == token:
+                break
+            if ready[5] != operation:
+                raise RuntimeError("Unexpected command state")
+            await asyncio.sleep(0.02)
+        else:
+            raise TimeoutError("REU helper timed out")
+        status = self.pending.check_completion(ready)
+        self.pending = None
+        data = await self.read(BUFFER, size)
+        if (await self.header())[5:] != ready[5:]:
+            raise RuntimeError("Helper changed during data transfer")
+        return data, status
+
+    async def fetch(self, start, length):
+        result = bytearray()
+        for i in range(0, length, PAGE):
+            block, _ = await self.command(FETCH, start+i, min(PAGE, length-i))
+            result.extend(block)
+        return bytes(result)
+
+    async def transaction(self, operation, offset, length, expected):
+        if operation == FETCH:
+            return report_readback(offset, await self.fetch(offset, length), expected)
+        if operation == TEST:
+            # Keep the guard bytes outside the interval being tested.
+            left = max(0, offset-1)
+            extent = min(self.capacity, offset+length+1) - left
+            before = await self.fetch(left, extent)
+            # Each test byte must differ from its original, even on patterned RAM.
+            expected = bytes(b ^ 0xff for b in before[offset-left:offset-left+length])
+        actual, status = await self.command(operation, offset, length, expected)
+        result = report(offset, actual, expected)
+        result["compare_passed"] = status == 0
+        result["verified"] &= status == 0
+        if operation == TEST:
+            after = await self.fetch(left, extent)
+            i = offset - left
+            result["restored"] = before[i:i+length] == after[i:i+length]
+            result["guards_checked"] = extent-length
+            result["guards_intact"] = (before[:i] == after[:i] and
+                                       before[i+length:] == after[i+length:])
+            result["verified"] &= result["restored"] and result["guards_intact"]
+            if not result["restored"]:
+                result["recovery_hex"] = before[i:i+length].hex()
+        return result
+
+
+def report_readback(offset, actual, expected):
+    result = report(offset, actual, expected)
+    result["data"] = actual.hex()
+    return result
+
+
+def authorize_write(args, offset, length):
+    if args.get("confirm_write") is not True:
+        raise ValueError("Explicit confirm_write=true required")
+    region = os.getenv("C64_REU_WRITE_RANGE", "")
+    if not re.fullmatch(r"[a-fA-F0-9]{1,6}-[a-fA-F0-9]{1,6}", region):
+        raise ValueError("Configure C64_REU_WRITE_RANGE as inclusive hex START-END")
+    start, end = (int(v, 16) for v in region.split("-"))
+    if not start <= offset <= offset+length-1 <= end:
+        raise ValueError("Request outside the reserved REU write range")
+
+
+def definitions():
+    address = {"type": "string", "pattern": "^[a-fA-F0-9]{1,6}$",
+               "description": "24-bit REU address in hex, e.g. 00FFF0"}
+    descriptions = {
+        "reu_detect": "Report configured REU size. Recheck an unconfirmed command before unblocking device tools.",
+        "reu_read": "Read REU bytes and return hex and CRC32.",
+        "reu_checksum": "Calculate CRC32 for an REU range.",
+        "reu_verify": "Verify expected bytes and return up to 16 mismatch details.",
+        "reu_write": "Overwrite the reserved REU range, hardware COMPARE, then FETCH and verify.",
+        "reu_compare": "Stage expected bytes in C64 RAM and hardware COMPARE against REU.",
+        "reu_test": "Temporarily overwrite reserved REU bytes, restore and check adjacent guards.",
+    }
+    tools = []
+    for name, description in descriptions.items():
+        props = {}
+        if name != "reu_detect":
+            hardware = name in ("reu_write", "reu_compare", "reu_test")
+            limit = PAGE if hardware else MAX_READ
+            props["source"] = {"type": "string", "enum": ["reader"] if hardware else ["image", "reader"]}
+            props["address"] = address
+            if name in ("reu_write", "reu_verify", "reu_compare"):
+                field = "data" if name == "reu_write" else "expected"
+                props[field] = {"type": "string", "pattern": f"^([0-9a-fA-F]{{2}}){{1,{limit}}}$",
+                                "description": f"1 to {limit} bytes in hex"}
+            else:
+                props["length"] = {"type": "integer", "minimum": 1, "maximum": limit}
+            if name in ("reu_write", "reu_test"):
+                props["confirm_write"] = {"type": "boolean", "const": True}
+            if not hardware:
+                props["image"] = {"type": "string", "minLength": 1, "description": "Local full .reu file"}
+            description += " Reader mode requires the dedicated REU2 helper."
+        tools.append(Tool(name=name, description=description, inputSchema={
+            "type": "object", "properties": props, "required": [k for k in props if k != "image"],
+            "additionalProperties": False}))
+    return tools
+
+
+async def execute(name, args, get, put):
+    async def hardware():
+        return detect(await get("/v1/configs/" + quote(CATEGORY)))
+
+    if name == "reu_detect":
+        async with MACHINE.lock:
+            result = await hardware()
+            if await MACHINE.reconcile(get):
+                result["completion_confirmed"] = True
+            return result
+    commands = {"reu_read": FETCH, "reu_checksum": FETCH, "reu_verify": FETCH,
+                "reu_compare": COMPARE, "reu_write": STASH, "reu_test": TEST}
+    if name not in commands:
+        raise ValueError("Unknown REU tool")
+    operation = commands[name]
+    expected = None
+    if name in ("reu_verify", "reu_compare", "reu_write"):
+        raw = args["data" if name == "reu_write" else "expected"]
+        if not isinstance(raw, str) or not re.fullmatch(r"(?:[a-fA-F0-9]{2}){1,4096}", raw):
+            raise ValueError("Expected hex byte pairs")
+        expected = bytes.fromhex(raw)
+    length = len(expected) if expected is not None else args["length"]
+    address, source = args["address"], args["source"]
+    offset = span(address, length)
+    if operation != FETCH and length > PAGE:
+        raise ValueError("One hardware command is limited to 256 bytes")
+    if operation in (STASH, TEST):
+        authorize_write(args, offset, length)
+    if source == "image" and operation == FETCH:
+        if not args.get("image"):
+            raise ValueError("Specify an image path")
+        actual = image_bytes(args["image"], address, length)
+        result = report_readback(offset, actual, expected)
+        result["image"] = args["image"]
+    elif source == "reader" and "image" not in args:
+        if os.getenv("C64_REU_READER") != "1":
+            raise ValueError("Dedicated reader disabled. See the REU guide before opting in.")
+        async with MACHINE.lock:
+            MACHINE.require_ready()
+            config = await hardware()
+            if not config["enabled"]:
+                raise ValueError("REU is disabled or in GeoRAM mode")
+            span(address, length, config["capacity_bytes"])
+            mailbox = Mailbox(get, put, config["capacity_bytes"])
+            try:
+                result = await asyncio.wait_for(
+                    mailbox.transaction(operation, offset, length, expected), timeout=TRANSACTION_TIMEOUT
+                )
+            except (asyncio.TimeoutError, TimeoutError) as exc:
+                raise RuntimeError("REU timeout. Check the helper and target before retrying.") from exc
+            finally:
+                # Runs on cancellation, timeouts and transport errors, before lock release.
+                MACHINE.pending = mailbox.pending
+    else:
+        raise ValueError("Use reader for hardware or image with a file for offline reads")
+    result["source"] = source
+    if name != "reu_read":
+        result.pop("data", None)
+    return result

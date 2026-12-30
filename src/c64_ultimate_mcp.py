@@ -27,6 +27,7 @@ from mcp.types import (
     LoggingLevel
 )
 import mcp.server.stdio
+import reu
 from assembler import assemble_source, DEFAULT_ASSEMBLER, SUPPORTED_ASSEMBLERS
 from graphics.converter import (
     convert_bitmap as graphics_convert_bitmap,
@@ -43,8 +44,8 @@ load_dotenv(os.path.abspath(_env_path), override=False)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c64-ultimate-mcp")
 
-# Server instance
-app = Server("c64-ultimate-mcp")
+__version__ = "0.1.19"
+app = Server("c64-ultimate-mcp", version=__version__)
 
 # Configuration - can be overridden via environment variables
 C64_HOST = os.getenv("C64_ULTIMATE_HOST", "192.168.1.64")
@@ -202,6 +203,7 @@ def decode_screen_char(byte_val: int) -> str:
 async def list_tools() -> list[Tool]:
     """List available tools for C64 Ultimate development."""
     return [
+        *reu.definitions(),
         # System Information
         Tool(
             name="get_version",
@@ -792,15 +794,38 @@ async def list_tools() -> list[Tool]:
     ]
 
 
+# Device access is exclusive by default, including new tools. Local conversions
+# and file operations do not need the C64. REU tools acquire the same lock in
+# reu.execute so direct callers are covered and offline images stay independent.
+_LOCAL_TOOLS = frozenset({
+    "assemble_asm", "write_prg_from_hex", "tokenize_basic", "tokenize_basic_file",
+    "graphics_convert_bitmap", "graphics_convert_sprites", "graphics_analyze",
+})
+
+
 @app.call_tool()
 async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageContent | EmbeddedResource]:
-    """Handle tool calls for C64 Ultimate operations."""
-    
+    """Keep each device operation together, even when it makes several requests."""
+    if name.startswith("reu_") or name in _LOCAL_TOOLS:
+        return await _dispatch_tool(name, arguments)
+    async with reu.MACHINE.lock:
+        # Check after acquiring the lock, including for calls queued before a failure.
+        if not (name == "read_memory" and reu.scratch_read(arguments)):
+            try:
+                reu.MACHINE.require_ready()
+            except RuntimeError as exc:
+                return [TextContent(type="text", text=json.dumps({"errors": [str(exc)]}))]
+        return await _dispatch_tool(name, arguments)
+
+
+async def _dispatch_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageContent | EmbeddedResource]:
     try:
         result = None
         
         # System Information
-        if name == "get_version":
+        if name.startswith("reu_"):
+            result = await reu.execute(name, arguments, api_get, api_put)
+        elif name == "get_version":
             result = await api_get("/v1/version")
         
         # Machine Control
@@ -1120,7 +1145,7 @@ FTP Server: """ + C64_FTP_HOST + """
 
 async def main():
     """Run the MCP server."""
-    logger.info(f"Starting C64 Ultimate MCP Server")
+    logger.info("Starting C64 Ultimate MCP Server %s", __version__)
     logger.info(f"C64 Host: {C64_HOST}")
     logger.info(f"FTP Host: {C64_FTP_HOST}")
     
@@ -1132,5 +1157,10 @@ async def main():
         )
 
 
-if __name__ == "__main__":
+def cli():
+    """Synchronous entry point for installed console scripts."""
     asyncio.run(main())
+
+
+if __name__ == "__main__":
+    cli()
