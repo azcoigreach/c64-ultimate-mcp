@@ -11,6 +11,7 @@ function fixture(extra={}){
     set id(id){this.nameId=id;ids.set(id,this)}
     get id(){return this.nameId}
     setAttribute(k,v){this.attrs[k]=v}
+    removeAttribute(k){delete this.attrs[k]}
     append(...items){this.children.push(...items)}
     replaceChildren(...items){this.children=items}
     focus(){document.activeElement=this}
@@ -82,4 +83,45 @@ test('obsolete file reads cannot replace a newer source',async()=>{
   await load('file','latest.reu',bytes);
   finish(bytes.buffer);await slow;
   assert.equal($('filename').textContent,'latest.reu');
+});
+function capture(changes={}){
+  return {ok:true,json:async()=>({source:'reader',connected:true,capacity_bytes:131072,
+    address:'000000',length:256,data:'00'.repeat(256),crc32:'0D968558',
+    captured_at:new Date().toISOString(),...changes})};
+}
+test('live page validated against source, address, capacity, timestamp, CRC and length',async()=>{
+  let reply=capture();
+  const {$,run}=fixture({fetch:async()=>reply});
+  await run('connectReader()');
+  assert.equal($('mode').textContent,'Hardware');
+  assert.equal($('b2').disabled,true);
+  assert.match($('pageCrc').textContent,/0D968558/);
+  for(const fault of [{data:'00'},{source:'image'},{address:'000100'},{capacity_bytes:12},
+      {captured_at:new Date(0).toISOString()},{crc32:'BADBAD00'},{connected:false}]){
+    reply=capture(fault);
+    await $('refresh').click();
+    assert.equal($('pageCrc').textContent,'');
+    assert.equal($('dump').className,'empty');
+    assert.match($('capture').textContent,/Disconnected/);
+  }
+  reply=capture();await $('refresh').click();
+  run('expirePage()');
+  assert.match($('capture').textContent,/expired/);
+  assert.equal($('pageCrc').textContent,'');
+  $('disconnect').click();
+  assert.equal($('mode').textContent,'Sample data');
+});
+test('cancel and source switch discard delayed captures',async()=>{
+  let finish,signal;
+  const {$,run}=fixture({fetch:(url,opts)=>new Promise(r=>{signal=opts.signal;finish=r})});
+  const read=run('connectReader()');
+  $('cancelRead').click();assert.equal(signal.aborted,true);
+  finish(capture());await read;
+  assert.equal($('pageCrc').textContent,'');
+  assert.match($('capture').textContent,/Cancelled/);
+  const refresh=$('refresh').click();
+  $('sample').click();assert.equal(signal.aborted,true);
+  finish(capture());await refresh;
+  assert.equal($('mode').textContent,'Sample data');
+  assert.equal($('addr').value,'00FFFE');
 });

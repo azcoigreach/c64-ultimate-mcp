@@ -384,6 +384,7 @@ async def execute(name, args, get, put):
             finally:
                 # Runs on cancellation, timeouts and transport errors, before lock release.
                 MACHINE.pending = mailbox.pending
+            result["capacity_bytes"] = config["capacity_bytes"]
     else:
         raise ValueError("Use reader for hardware or image with a file for offline reads")
     result["source"] = source

@@ -11,7 +11,20 @@ Open [the inspector](../inspector/index.html) from a checkout in a modern deskto
 
 The selected page shows its CRC32. Compare it with `reu_checksum` using the page start address and length 256. Home and End move to the edges of a page or bank row. Add Ctrl to move to the beginning or end of the image.
 
-Files stay in browser memory. Clearing a comparison or loading a new current image discards the old reference. There is no live browser connection in this version.
+Files stay in browser memory. Clearing a comparison or loading a new current image discards the old reference. The standalone file cannot contact the C64U. For hardware use the [optional local viewer](#live-viewer).
+
+## Live viewer
+
+The browser connects to the running MCP. It never loads a PRG, takes a full image or writes REU data. As with any REU2 read, the helper uses C64 scratch RAM and controller registers. Use a dedicated session. Save work first and follow the [helper instructions](#interactive-helper).
+
+1. Set `C64_ULTIMATE_HOST`, `C64_REU_READER=1` and `C64_INSPECTOR_PORT=6464` in the environment of the **same** MCP process. Leave `C64_REU_WRITE_RANGE` unset for read-only use. Restart the MCP and run the interactive REU2 helper on the C64U.
+2. Open [the local viewer](http://127.0.0.1:6464/) on that computer. It starts with sample data. Select **Read C64U** and check for **Hardware**, the configured capacity and a capture time. Select a bank or jump to a byte to fetch its 256-byte page. Only that page is known. There is no background polling.
+3. Choose **Refresh page** after a change. Compare the page CRC32 and bytes with `reu_read` using source `reader`, the same page address and length 256 while the data is stable. Captures expire after 30 seconds. A partial, stale or failed reply clears the dump. **Cancel** stops the request. **Disconnect** returns to the sample.
+4. An interrupted request can leave a command unconfirmed. Follow [interrupted commands](#interrupted-commands) before retrying. When finished, disconnect, exit the helper and unset both viewer options.
+
+The optional listener binds to IPv4 loopback only (ports 1024–65535). A same-origin POST to `/api/page/00FF00` with `X-REU-Inspector: 1` reads one aligned page. The endpoint accepts no file path, target host, arbitrary length or write command. Responses include source, capacity, capture time, connection status, bytes and CRC32. Use a trusted machine. Local processes can send HTTP requests. Never forward this port.
+
+Browser and stdio calls share one event loop, device lock and recovery state. One opted-in MCP process reserves TCP `127.0.0.1:46464` without listening. This fixed port coordinates accounts and device aliases in the same network namespace, even when they choose different viewer ports. A port conflict prevents startup. The OS releases the reservation on process exit. Use a single computer and network namespace for the device. Independent computers, isolated containers, direct REST calls and older clients cannot participate in this lock.
 
 ## MCP tools
 
@@ -127,5 +140,3 @@ The [interactive VICE test](../tests/readback.inc) drives the same mailbox as Py
 The helper performs the DMA operations. During a normal write the host checks the fetched bytes against the requested payload. During a temporary test the helper verifies restoration with hardware COMPARE before acknowledging. Python then reads the original interval and guards independently. A late acknowledgment after a disconnect confirms command completion only.
 
 The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the model and the actual UI handlers in a simulated DOM. Visual checks are separate.
-
-[Live browser inspection](https://github.com/azcoigreach/c64-ultimate-mcp/issues/11) remains a Phase 2 task.
