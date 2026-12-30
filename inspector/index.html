@@ -111,7 +111,7 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 .bank.reserved{box-shadow:inset 0 -3px #febc60}
 .bank.allocated{box-shadow:inset 0 -3px #ac9dff}
 @media(max-width:610px){#switches,.pane{padding:9px}.bench button{padding:6px}#regionStatus{width:100%}#pattern{flex:1;min-width:10ch}}
-#transfer{flex-basis:100%;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
+#symbolInfo,#transfer{flex-basis:100%;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
 #watchHistory{flex-basis:100%;list-style:none;max-height:190px;overflow:auto;margin:0;padding:0;font:12px/1.6 var(--mono);overflow-wrap:anywhere}
 #watchHistory li{padding:5px;border-top:1px solid var(--edge)}
 #watchPane input{max-width:10ch}
@@ -194,6 +194,10 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
     <button id="nextEvent" aria-label="Next transfer" disabled>→</button>
     <button id="nextFailure" disabled>Next problem</button><button id="locate" disabled>Locate</button>
     <span id="transfer" role="status"></span>
+    <button id="openSymbols">Open symbols JSON</button>
+    <input id="symbolFile" type="file" accept=".json" hidden>
+    <button id="clearSymbols" disabled>Clear symbols</button>
+    <span id="symbolInfo" class="muted" role="status">Load asm_symbols results for C64 or REU addresses</span>
   </div>
   <div id="previewPane" class="tools pane" hidden>
     <canvas id="pixels" width="24" height="21" role="img" aria-label="Monochrome sprite or character"></canvas>
@@ -234,7 +238,7 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 </div>
 <section class="panel" id="detail" aria-label="Selected byte" aria-live="polite"></section>
 <footer>
-<span id="build">Build 0.4.28</span>
+<span id="build">Build 0.4.29</span>
 <span>Read-only · Local files stay on this device · Arrows move between bytes · Page Up / Down moves 256 bytes</span>
 <button id="sample">Reset to sample</button></footer>
 </main>
@@ -628,6 +632,7 @@ function validWindow(start,end){
 }
 function regionAt(index){return regions.find(r=>r.start<=index&&index<r.end)}
 function updateStatus(){
+  displaySymbols();
   const region=regionAt(pos);
   const state=!validWindow(pos,pos+1)?'Unknown':!ref?'Unverified':
     data[pos]===ref[pos]?'Verified against reference':'Changed';
@@ -807,6 +812,44 @@ $('nextFrame').onclick=()=>stepFrame(1);
 $('prevFrame').onclick=()=>stepFrame(-1);
 
 // Replay is metadata navigation. Importing a trace never sends commands.
+const symbolMaps=new Map();
+let symbolGeneration=0;
+function displaySymbols(){
+  if(!symbolMaps.size)return;
+  const event=traceLog?.events[traceIndex];
+  const labels=[];
+  for(const [space,map] of symbolMaps){
+    const addresses=space==='reu'?[hex(pos,6),event?.address,event?.mismatch]:
+      [event?.checkpoint,event?.c64];
+    const hits=map.matches.filter(m=>addresses.includes(m.address));
+    for(const m of hits.slice(0,8)){
+      labels.push(space.toUpperCase()+' $'+m.address+' '+(m.scope?m.scope+'::':'')+
+        (m.name??'')+(m.file?' · '+m.file+' line '+m.line:' · source unavailable'));
+    }
+    if(hits.length>8)labels.push('+'+(hits.length-8)+' more');
+    if(!hits.length)labels.push(space.toUpperCase()+' · no matching symbol');
+  }
+  $('symbolInfo').textContent=labels.join(' / ');
+}
+$('openSymbols').onclick=()=>$('symbolFile').click();
+$('clearSymbols').onclick=()=>{
+  symbolGeneration++;symbolMaps.clear();$('symbolInfo').textContent='Symbols cleared';
+  $('clearSymbols').disabled=true;
+};
+$('symbolFile').onchange=async()=>{
+  const input=$('symbolFile'),file=input.files[0],id=++symbolGeneration;
+  input.value='';if(!file)return;
+  try{
+    if(file.size>1048576)throw Error('Symbol map exceeds 1 MiB');
+    const map=JSON.parse(await file.text());
+    if(id!==symbolGeneration)return;
+    const pattern=map.space==='c64'?/^[0-9A-F]{4}$/:/^[0-9A-F]{6}$/;
+    if(map.format!=='LDS1'||!['reu','c64'].includes(map.space)||!Array.isArray(map.matches)||
+       map.matches.length>1024||map.matches.some(m=>typeof m.address!=='string'||!pattern.test(m.address)))
+      throw Error('Expected asm_symbols JSON');
+    symbolMaps.set(map.space,map);$('clearSymbols').disabled=false;displaySymbols();
+  }catch(error){if(id===symbolGeneration)$('message').textContent=error.message}
+};
 let traceLog=null, traceIndex=0, traceGeneration=0;
 function setTrace(log){
   if(log?.format!=='DMT1'||!['mcp','assembly'].includes(log.source)||
@@ -835,6 +878,7 @@ function setTrace(log){
 }
 function renderTrace(){
   const list=traceLog.events;
+  displaySymbols();
   $('traceInfo').textContent=traceLog.source+' · '+list.length+' observed · '+
     (traceLog.saturated?'at least ':'')+traceLog.dropped+' dropped · other DMA unobserved';
   $('traceList').replaceChildren(...list.map((e,i)=>option(

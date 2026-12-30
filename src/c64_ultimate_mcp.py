@@ -28,6 +28,7 @@ from mcp.types import (
 )
 import mcp.server.stdio
 import reu
+import asm_debug
 from assembler import assemble_source, DEFAULT_ASSEMBLER, SUPPORTED_ASSEMBLERS
 from graphics.converter import (
     convert_bitmap as graphics_convert_bitmap,
@@ -44,7 +45,7 @@ load_dotenv(os.path.abspath(_env_path), override=False)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c64-ultimate-mcp")
 
-__version__ = "0.4.28"
+__version__ = "0.4.29"
 app = Server("c64-ultimate-mcp", version=__version__)
 
 # Configuration - can be overridden via environment variables
@@ -204,6 +205,7 @@ async def list_tools() -> list[Tool]:
     """List available tools for C64 Ultimate development."""
     return [
         *reu.definitions(),
+        *asm_debug.definitions(),
         # System Information
         Tool(
             name="get_version",
@@ -798,7 +800,7 @@ async def list_tools() -> list[Tool]:
 # and file operations do not need the C64. REU tools acquire the same lock in
 # reu.execute so direct callers are covered and offline images stay independent.
 _LOCAL_TOOLS = frozenset({
-    "assemble_asm", "write_prg_from_hex", "tokenize_basic", "tokenize_basic_file",
+    "asm_symbols", "assemble_asm", "write_prg_from_hex", "tokenize_basic", "tokenize_basic_file",
     "graphics_convert_bitmap", "graphics_convert_sprites", "graphics_analyze",
 })
 
@@ -825,6 +827,11 @@ async def _dispatch_tool(name: str, arguments: Any) -> Sequence[TextContent | Im
         # System Information
         if name == "dma_trace" or name.startswith("reu_"):
             result = await reu.execute(name, arguments, api_get, api_put)
+        elif name == "asm_symbols":
+            result = asm_debug.symbols(arguments)
+        elif name == "debug_checkpoint":
+            box = reu.Mailbox(api_get, api_put, reu.MAX_SIZE)
+            result = await asm_debug.checkpoint(arguments, box.read, box.send)
         elif name == "get_version":
             result = await api_get("/v1/version")
         

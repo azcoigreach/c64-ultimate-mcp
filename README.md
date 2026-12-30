@@ -20,6 +20,8 @@ The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and ha
 
 [Watch a live REU range](docs/observability.md#range-watches) with `reu_watch` or the inspector’s Watch panel.
 
+[Resolve ld65 symbols and debug cooperative checkpoints](docs/debugging.md) with `asm_symbols` and `debug_checkpoint`.
+
 ## Features
 
 ### 🎮 Machine Control

@@ -282,3 +282,16 @@ test('leaving the watch pane releases a late subscription without pulling a samp
   assert.equal(urls[2],'/api/watch/stop/'+id);
   $('disconnect').click();
 });
+test('symbol maps preserve separate REU and C64 address spaces',async()=>{
+  const {$,run}=fixture();
+  for(const [space,address,name] of [['c64','C100','stage'],['reu','00FFFE','episode']]){
+    const doc={format:'LDS1',space,matches:[{address,name,file:'loader.s',line:4}]};
+    $('symbolFile').files=[{size:512,text:async()=>JSON.stringify(doc)}];
+    await $('symbolFile').onchange();
+  }
+  assert.match($('symbolInfo').textContent,/episode/);
+  run("setTrace({source:'assembly',format:'DMT1',dropped:0,saturated:false,events:[{sequence:1,source:'assembly',direction:'Compare',jiffy:2,address:'00FFFE',c64:'C100',length:2,verification:'failed'}]})");
+  assert.match($('symbolInfo').textContent,/C64.*stage.*loader.s line 4.*REU.*episode/);
+  $('clearSymbols').click();
+  assert.equal($('symbolInfo').textContent,'Symbols cleared');
+});
