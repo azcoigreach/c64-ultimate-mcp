@@ -6,6 +6,7 @@ Completed milestone IDs: 1, 2, 3
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.4.29 | [#29](https://github.com/azcoigreach/c64-ultimate-mcp/pull/29) | ld65 symbols, inspector source locations and cooperative assembly checkpoints |
 | 0.4.28 | [#28](https://github.com/azcoigreach/c64-ultimate-mcp/pull/28) | [Phase 3](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/3) completed. Verify installed tools, browser replay and hardware cleanup. |
 | 0.3.27 | [#27](https://github.com/azcoigreach/c64-ultimate-mcp/pull/27) | Bounded REU watches, timestamped changes, gaps and inspector controls |
 | 0.3.26 | [#26](https://github.com/azcoigreach/c64-ultimate-mcp/pull/26) | Repeatable REU captures, protected baselines and bank-aware differences |
