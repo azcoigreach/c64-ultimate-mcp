@@ -120,10 +120,14 @@ class MachineSession:
     """The hardware can outlive its caller. Access pending only under lock."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     pending: PendingCommand | None = None
+    benchmark_pending: object | None = None
+    turbo_original: int | None = None
     watches: reu_watch.Watches = field(default_factory=reu_watch.Watches)
     history: dma_trace.History = field(default_factory=dma_trace.History)
 
     def require_ready(self):
+        if self.benchmark_pending is not None:
+            raise RuntimeError("Unconfirmed TB01 command. Check with reu_detect before retrying.")
         if self.pending is not None:
             if self.pending.restore_failed:
                 raise RuntimeError("RESTORE FAILED. Device blocked. Preserve the backup at $C200.")
@@ -131,6 +135,10 @@ class MachineSession:
                                "Use reu_detect to check completion before retrying.")
 
     async def reconcile(self, get):
+        if self.benchmark_pending is not None:
+            await self.benchmark_pending.confirm(Mailbox(get, None, MAX_SIZE))
+            self.benchmark_pending = None
+            return True
         if self.pending is None:
             return False
         if self.pending.restore_failed:
