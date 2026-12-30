@@ -92,4 +92,26 @@ describe('offline REU inspector', function () {
     check(bytes.length === 3 && bytes[0] === 0xaf && bytes[1] === 0x49 && bytes[2] === 0xac,
           'Export does not match the sample across banks');
   });
+
+  it('imports a trace and locates failed verification without issuing DMA', async () => {
+    const transfer = new DataTransfer();
+    const event = {source:'mcp', direction:'Compare', address:'00FFFE', c64:'C100',
+      timestamp:'2026-12-30T00:00:00+00:00', duration_us:18502, length:4};
+    const trace = {format:'DMT1', source:'mcp', dropped:3, saturated:false, events:[
+      {...event, sequence:4, verification:'passed'},
+      {...event, sequence:5, verification:'failed', mismatch:'010001'}
+    ]};
+    transfer.items.add(new File([JSON.stringify(trace)], 'failures.json'));
+    element('showTrace').click();
+    const file = element('traceFile');
+    file.files = transfer.files;
+    await file.onchange();
+    check(element('traceInfo').textContent.includes('3 dropped'), 'Missing loss indicator');
+    element('nextFailure').click();
+    check(element('addr').value === '010001', 'Did not locate the first mismatch');
+    check(element('transfer').textContent.includes('failed'), 'Missing failure status');
+    element('prevEvent').click();
+    check(element('addr').value === '00FFFE', 'Previous event crossed the wrong bank');
+    check(element('getTrace').hidden && element('showWatch').hidden, 'Offline reader visible');
+  });
 });

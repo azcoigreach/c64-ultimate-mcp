@@ -27,6 +27,8 @@ jobs:
           python -m pip install .
           python - <<'PY'
           from pathlib import Path
+          import asyncio
+          from importlib.metadata import version
           import c64_ultimate_mcp as server
           from importlib.resources import files
           from inspector_server import viewer
@@ -34,7 +36,10 @@ jobs:
           # Chrome exercises the exact HTML bundled with the installed server.
           bundled = files("c64u_inspector").joinpath("index.html").read_bytes()
           assert bundled == Path("inspector/index.html").read_bytes()
+          assert version("c64-ultimate-mcp") == server.__version__
           assert server.__version__ in viewer()
+          tools = {tool.name for tool in asyncio.run(server.list_tools())}
+          assert {"dma_trace", "reu_dump", "reu_snapshot", "reu_diff", "reu_watch"} <= tools
           PY
       - name: Run Python suite including real loopback and exclusive ownership
         env:
