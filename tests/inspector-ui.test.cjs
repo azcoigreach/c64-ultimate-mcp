@@ -37,7 +37,10 @@ test('sample, map keyboard focus, page crossing, selected byte and CRC',()=>{
   assert.equal($('mode').textContent,'Sample data');
   assert.equal($('map').children.filter(e=>e.tag==='button').length,256);
   assert.equal($('addr').value,'00FFFE');
+  // Independent zlib.crc32 vectors for pages $00FF00 and $010000.
+  assert.equal($('pageCrc').textContent,'Page CRC32  114BC870');
   $('next').click();assert.equal($('addr').value,'010000');
+  assert.equal($('pageCrc').textContent,'Page CRC32  8261D053');
   $('prev').click();$('prev').click();assert.equal($('addr').value,'FFFFFF');
   assert.equal($('forward').disabled,true);
   $('b255').key('Home',true);assert.equal(document.activeElement,$('b0'));
@@ -45,7 +48,7 @@ test('sample, map keyboard focus, page crossing, selected byte and CRC',()=>{
   $('dump').key('Home',true);$('dump').key('End');
   assert.equal($('addr').value,'0000FF');
   assert.equal(run("crc32(new TextEncoder().encode('123456789'))"),'CBF43926');
-  assert.match($('pageCrc').textContent,/[0-9A-F]{8}/);
+  assert.equal($('pageCrc').textContent,'Page CRC32  96A4FCDF');
 });
 test('file comparison, byte encodings, disabled banks and error retention',async()=>{
   const {$,load,jump}=fixture(),bytes=new Uint8Array(131072);
