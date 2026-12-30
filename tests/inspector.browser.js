@@ -61,4 +61,35 @@ describe('offline REU inspector', function () {
     element('nextHit').click();
     check(element('addr').value === '010000', 'Missing overlapping match');
   });
+
+  it('persists a bank 01 bookmark and exports the exact selected bytes', async () => {
+    check(element('pageCrc').textContent.endsWith('114BC870'), 'Bank 00 checksum');
+    element('next').click();
+    check(element('pageCrc').textContent.endsWith('8261D053'), 'Bank 01 checksum');
+    element('showBookmarks').click();
+    element('markName').value = 'First byte of bank 01';
+    element('mark').click();
+    await new Promise(resolve => {
+      frame.onload = resolve;
+      frame.contentWindow.location.reload();
+    });
+    element('showBookmarks').click();
+    element('visit').click();
+    check(element('addr').value === '010000', 'Bookmark was lost on reload');
+    element('forget').click();
+
+    // Capture the browser's download in this disposable iframe without writing a file.
+    const win = frame.contentWindow;
+    let output, filename;
+    win.URL.createObjectURL = blob => { output = blob; return 'about:blank'; };
+    win.HTMLAnchorElement.prototype.click = function () { filename = this.download; };
+    element('showExport').click();
+    element('start').value = '00FFFE';
+    element('size').value = '3';
+    element('export').click();
+    check(filename === 'reu-00FFFE-3.bin', 'Unexpected download name');
+    const bytes = new Uint8Array(await output.arrayBuffer());
+    check(bytes.length === 3 && bytes[0] === 0xaf && bytes[1] === 0x49 && bytes[2] === 0xac,
+          'Export does not match the sample across banks');
+  });
 });

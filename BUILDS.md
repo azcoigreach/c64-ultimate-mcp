@@ -19,7 +19,7 @@ Completed milestone IDs: 1
 3. Run `python3 scripts/stamp_build.py 19 --check` and the test suite before merging. If another milestone closed during development, refresh the stamp, PR title and history row. Keep the same PR number for every commit on that PR.
 4. Close a milestone when its work is complete. The next stamp counts that milestone once. Reopening and closing it again leaves the count unchanged. A failed lookup stops the script. Use `--offline` for a local check against the recorded IDs.
 
-PR #19 shipped to `dev` as **0.1.19** while Phase 1 was open. Closing Phase 1 advanced the minor version to **0.2**, first stamped on PR #20 as **0.2.20**. The first build after Phase 2 closes will use **0.3** plus its PR number.
+PR #19 shipped to `dev` as **0.1.19** while Phase 1 was open. Closing Phase 1 advanced the minor version to **0.2**, first stamped on PR #20 as **0.2.20**. PRs #21–23 completed the inspector under **0.2**. Closing [Phase 2](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/2) advanced the minor version to **0.3**.
 
 The MCP initialization response and startup log identify the build. The connected device's REST API has its own version, returned by `get_version`.
 
