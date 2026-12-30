@@ -6,6 +6,7 @@ on:
       - "inspector/**"
       - "src/**"
       - "examples/**"
+      - "scripts/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/inspector.yml"
@@ -41,6 +42,8 @@ jobs:
           tools = {tool.name for tool in asyncio.run(server.list_tools())}
           assert {"dma_trace", "reu_dump", "reu_snapshot", "reu_diff", "reu_watch"} <= tools
           PY
+      - name: Install ca65 and ld65 for the Station 64 fixture
+        run: sudo apt-get update && sudo apt-get install -y cc65
       - name: Run Python suite including real loopback and exclusive ownership
         env:
           PYTHONPATH: src

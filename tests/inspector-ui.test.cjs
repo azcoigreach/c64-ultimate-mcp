@@ -295,3 +295,25 @@ test('symbol maps preserve separate REU and C64 address spaces',async()=>{
   $('clearSymbols').click();
   assert.equal($('symbolInfo').textContent,'Symbols cleared');
 });
+test('modeled 4 KiB transfers resolve a mismatch and source checkpoint offline',async()=>{
+  const {$,run}=fixture();
+  const event={sequence:2,source:'fixture',checkpoint:'08EF',c64:'199C',direction:'C64 → REU',
+    address:'010800',length:4096,verification:'failed',mismatch:'01082A'};
+  const log={format:'DMT1',source:'fixture',saturated:false,dropped:0,events:[event]};
+  for(const [space,row] of [['c64',{address:'08EF',name:'chunk1',file:'station_loader.s',line:53}],
+                            ['reu',{address:'010800',name:'Episode_1'}]]){
+    const map={format:'LDS1',space,matches:[row]};
+    $('symbolFile').files=[{size:512,text:async()=>JSON.stringify(map)}];
+    await $('symbolFile').onchange();
+  }
+  const replay=()=>run('setTrace('+JSON.stringify(log)+')');
+  replay();$('nextFailure').click();
+  assert.equal($('addr').value,'01082A');
+  assert.match($('symbolInfo').textContent,/chunk1.*station_loader.s line 53.*Episode_1/);
+  assert.match($('traceInfo').textContent,/Synthetic fixture/);
+  assert.match($('transfer').textContent,/checkpoint \$08EF/);
+  event.checkpoint='10000';
+  assert.throws(replay,/Malformed/);
+  event.checkpoint='08EF';event.source=log.source='assembly';event.jiffy=0;
+  assert.throws(replay,/Malformed/);
+});

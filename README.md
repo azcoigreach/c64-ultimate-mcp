@@ -24,6 +24,8 @@ The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and ha
 
 [Profile CPU and DMA operations](docs/profiling.md) with `turbo_get`, `turbo_set` and `benchmark`.
 
+[Trace a Station 64 PAK fault](docs/station64.md) from a changed byte to a ca65 source line using the offline inspector.
+
 ## Features
 
 ### 🎮 Machine Control
