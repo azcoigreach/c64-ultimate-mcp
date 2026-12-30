@@ -2,10 +2,11 @@
 
 The project baseline is **0.1**. Each completed GitHub milestone advances the minor version once. Starting a feature or opening a PR changes only the build number. The build number is the GitHub PR number.
 
-Completed milestone IDs: 1
+Completed milestone IDs: 1, 2
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.3.24 | [#24](https://github.com/azcoigreach/c64-ultimate-mcp/pull/24) | [Phase 2](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/2) completed. Verify packaged viewer, browser checksums, bookmark persistence and cross-bank export. |
 | 0.2.23 | [#23](https://github.com/azcoigreach/c64-ultimate-mcp/pull/23) | Region metadata, hex and ASCII search, bookmarks, raw export and sprite previews |
 | 0.2.22 | [#22](https://github.com/azcoigreach/c64-ultimate-mcp/pull/22) | Optional loopback inspector, shared device ownership and capture freshness |
 | 0.2.21 | [#21](https://github.com/azcoigreach/c64-ultimate-mcp/pull/21) | Saved-image navigation, CRC32 and comparison tests |
@@ -19,7 +20,7 @@ Completed milestone IDs: 1
 3. Run `python3 scripts/stamp_build.py 19 --check` and the test suite before merging. If another milestone closed during development, refresh the stamp, PR title and history row. Keep the same PR number for every commit on that PR.
 4. Close a milestone when its work is complete. The next stamp counts that milestone once. Reopening and closing it again leaves the count unchanged. A failed lookup stops the script. Use `--offline` for a local check against the recorded IDs.
 
-PR #19 shipped to `dev` as **0.1.19** while Phase 1 was open. Closing Phase 1 advanced the minor version to **0.2**, first stamped on PR #20 as **0.2.20**. The first build after Phase 2 closes will use **0.3** plus its PR number.
+PR #19 shipped to `dev` as **0.1.19** while Phase 1 was open. Closing Phase 1 advanced the minor version to **0.2**, first stamped on PR #20 as **0.2.20**. PRs #21–23 completed the inspector under **0.2**. Closing [Phase 2](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/2) advanced the minor version to **0.3**.
 
 The MCP initialization response and startup log identify the build. The connected device's REST API has its own version, returned by `get_version`.
 

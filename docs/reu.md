@@ -165,4 +165,10 @@ The [interactive VICE test](../tests/readback.inc) drives the same mailbox as Py
 
 The helper performs the DMA operations. During a normal write the host checks the fetched bytes against the requested payload. During a temporary test the helper verifies restoration with hardware COMPARE before acknowledging. Python then reads the original interval and guards independently. A late acknowledgment after a disconnect confirms command completion only.
 
-The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the model and the actual UI handlers in a simulated DOM. Visual checks are separate.
+The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the model and the actual UI handlers in a simulated DOM. The browser suite checks keyboard focus, desktop and phone widths, real file input, page checksums, bookmarks, exported bytes and both sample sprite frames in Chrome. All browser tests use synthetic data. The loopback test uses a simulated REU2 mailbox and opens a real local HTTP socket.
+
+With Chrome and Node.js installed, run the browser checks from the repository root.
+
+```sh
+npx --yes --package=@web/test-runner@0.18.3 web-test-runner tests/inspector.browser.js
+```
