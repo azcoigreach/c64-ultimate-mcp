@@ -6,6 +6,7 @@ Completed milestone IDs: 1, 2
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.3.25 | [#25](https://github.com/azcoigreach/c64-ultimate-mcp/pull/25) | DMA history, 6502 ring buffer, trace export and inspector replay |
 | 0.3.24 | [#24](https://github.com/azcoigreach/c64-ultimate-mcp/pull/24) | [Phase 2](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/2) completed. Verify packaged viewer, browser checksums, bookmark persistence and cross-bank export. |
 | 0.2.23 | [#23](https://github.com/azcoigreach/c64-ultimate-mcp/pull/23) | Region metadata, hex and ASCII search, bookmarks, raw export and sprite previews |
 | 0.2.22 | [#22](https://github.com/azcoigreach/c64-ultimate-mcp/pull/22) | Optional loopback inspector, shared device ownership and capture freshness |
