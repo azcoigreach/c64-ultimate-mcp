@@ -102,16 +102,24 @@ describe('offline REU inspector', function () {
       {...event, sequence:5, verification:'failed', mismatch:'010001'}
     ]};
     transfer.items.add(new File([JSON.stringify(trace)], 'failures.json'));
+    // Observe attempted API calls even if the offline CSP would block them.
+    const requests = [];
+    frame.contentWindow.fetch = async input => {
+      requests.push(String(input));
+      return new Response(null, {status: 403});
+    };
     element('showTrace').click();
     const file = element('traceFile');
     file.files = transfer.files;
     await file.onchange();
+    check(requests.length === 0, 'Trace import requested ' + requests.join(', '));
     check(element('traceInfo').textContent.includes('3 dropped'), 'Missing loss indicator');
     element('nextFailure').click();
     check(element('addr').value === '010001', 'Did not locate the first mismatch');
     check(element('transfer').textContent.includes('failed'), 'Missing failure status');
     element('prevEvent').click();
     check(element('addr').value === '00FFFE', 'Previous event crossed the wrong bank');
+    check(requests.length === 0, 'Trace replay requested ' + requests.join(', '));
     check(element('getTrace').hidden && element('showWatch').hidden, 'Offline reader visible');
   });
 });
