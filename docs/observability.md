@@ -21,3 +21,31 @@ Set `C64_DMA_TRACE=1` on the MCP process, stop generating new transfers and call
 DMT1 stores a busy byte at +4, a little-endian total at +5 and a saturation flag at +7. Eight 16-byte slots start at +16. Each holds a 16-bit sequence, command, C64 page, 24-bit REU address, byte count (0 means 256), result and the three big-endian KERNAL jiffy bytes from before the command. The oldest entry is overwritten first. After event 65,535 recording stops, further loss sets the saturation flag and the drop count becomes a lower bound. Jiffies wrap and may stall with interrupts masked. Use sequence numbers for ordering within one log. Clocks and sequences are independent across sources.
 
 A successful plain transfer is unchecked. Verification comes from COMPARE or host readback. Test and restore also produces independent readback events for the interval and its guards. No source sees unrelated or uninstrumented DMA. Trace metadata alone cannot prove that an address was unchanged between observations.
+
+## Snapshots and comparisons
+
+Use a stable application checkpoint for each capture. Two matching reads catch changes during collection, including many torn transfers. They cannot prove that a running application never changed memory between reads. The reader holds the MCP device lock across both passes. External DMA users must be stopped.
+
+- **reu_dump** saves raw bytes. Use a new `.reu` file for a full image, or a `.bin` file for an arbitrary range. Save the returned JSON with the dump if you need its capture time. An unlabelled binary slice is not a baseline.
+- **reu_snapshot** saves a new `.reusnap` file with UTC capture time, source, capacity, start, length and CRC32. The header and payload are covered by a SHA-256 digest to detect corruption. This is not proof of provenance. Choose a trusted directory on a filesystem with hard-link support. Both tools finish writing before publishing and never replace existing destinations.
+- **reu_diff** compares two full raw images or snapshots without modifying either. Raw images use filesystem modification times. Differing extents require an explicit absolute address and length contained in both files. Results include CRC32 for each selected interval, exact mismatch counts by bank, and the first 128 contiguous changed ranges. A bank boundary starts a new run. Before and after values refer to the first byte in each run.
+
+Capture a complete image or specify both address and length. A live reader requires both and supports at most 4096 bytes. For a whole hardware capture, [save the REU image](reu.md#inspect-a-dump) first.
+
+```json
+{"source":"image","image":"/tmp/episode.reu","output":"/tmp/run-01.reusnap"}
+```
+
+Use the same arguments with a different output filename for the next run. Compare the two snapshots with `reu_diff`.
+
+```json
+{"baseline":"/tmp/run-01.reusnap","current":"/tmp/run-02.reusnap","address":"00FFF0","length":64}
+```
+
+For a selected live baseline use `reu_snapshot` with the dedicated REU2 helper running.
+
+```json
+{"source":"reader","address":"00FFF0","length":64,"output":"/tmp/header-01.reusnap"}
+```
+
+To compare whole dumps visually, open the current raw `.reu` in the inspector and use **Compare image** for the earlier raw dump. Use the hex addresses from the diff to jump to changed bytes.
