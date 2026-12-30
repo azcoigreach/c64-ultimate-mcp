@@ -1,0 +1,8 @@
+{
+  "capacity_bytes": 16777216,
+  "regions": [
+    {"name": "Sector header", "address": "00FFF0", "length": 48, "state": "allocated"},
+    {"name": "Antenna sprites", "address": "030000", "length": 128, "state": "allocated"},
+    {"name": "Diagnostics", "address": "FFFFE0", "length": 32, "state": "reserved"}
+  ]
+}

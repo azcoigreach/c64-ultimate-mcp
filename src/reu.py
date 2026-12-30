@@ -9,6 +9,8 @@ from urllib.parse import quote
 
 from mcp.types import Tool
 
+import reu_regions
+
 CATEGORY = "C64 and Cartridge Settings"
 BANK = 65536
 MAX_SIZE = 256 * BANK
@@ -44,18 +46,18 @@ def detect(response):
                 capacity_bytes=capacity, banks=capacity // BANK, capacity_tested=False)
 
 
-def span(address, length, capacity=MAX_SIZE):
+def span(address, length, capacity=MAX_SIZE, *, limit=MAX_READ):
     if not isinstance(address, str) or not re.fullmatch(r"[0-9A-Fa-f]{1,6}", address):
         raise ValueError("Use 1–6 hex digits for the REU address")
     offset = int(address, 16)
-    if type(length) is not int or not 1 <= length <= MAX_READ:
-        raise ValueError(f"Length must be 1–{MAX_READ} bytes")
+    if type(length) is not int or not 1 <= length <= limit:
+        raise ValueError(f"Length must be 1–{limit} bytes")
     if offset + length > capacity:
         raise ValueError("Range exceeds REU capacity")
     return offset
 
 
-def image_bytes(filename, address, length):
+def image_bytes(filename, address, length, *, limit=MAX_READ):
     path = Path(filename)
     if path.suffix.lower() != ".reu" or not path.is_file():
         raise ValueError("Expected a local raw .reu image")
@@ -63,7 +65,7 @@ def image_bytes(filename, address, length):
         before = os.fstat(handle.fileno())
         if before.st_size not in SIZES.values():
             raise ValueError("Expected a full 128 KiB–16 MiB power-of-two REU image")
-        handle.seek(span(address, length, before.st_size))
+        handle.seek(span(address, length, before.st_size, limit=limit))
         data = handle.read(length)
         after = os.fstat(handle.fileno())
         if len(data) != length or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
@@ -328,10 +330,42 @@ def definitions():
         tools.append(Tool(name=name, description=description, inputSchema={
             "type": "object", "properties": props, "required": [k for k in props if k != "image"],
             "additionalProperties": False}))
-    return tools
+    return tools + reu_regions.definitions(SIZES.values(), MAX_READ)
+
+
+async def search(args, get, put):
+    needle = reu_regions.pattern(args["format"], args["query"])
+    if "region" in args:
+        if "address" in args or "length" in args:
+            raise ValueError("Choose a named region or an address and length")
+        region = reu_regions.memory_map(dict(capacity_bytes=MAX_SIZE, regions=[args["region"]]),
+                                        SIZES.values())["regions"][0]
+        address, length = region["address"], region["length"]
+    else:
+        if "address" not in args or "length" not in args:
+            raise ValueError("Supply a region or an address and length")
+        address, length = args["address"], args["length"]
+    source = args["source"]
+    offset = span(address, length, limit=MAX_SIZE if source == "image" else MAX_READ)
+    if source == "image" and args.get("image"):
+        data = image_bytes(args["image"], address, length, limit=MAX_SIZE)
+    elif source == "reader" and "image" not in args:
+        block = await execute("reu_read", dict(source=source, address=address, length=length), get, put)
+        data = bytes.fromhex(block["data"])
+    else:
+        raise ValueError("Choose reader or image with a raw image path")
+    result = await reu_regions.matches(data, needle, offset)
+    if "region" in args:
+        result["region"] = region["name"]
+    return dict(result, address=f"{offset:06X}", length=length, source=source)
 
 
 async def execute(name, args, get, put):
+    if name == "reu_memory_map":
+        return reu_regions.memory_map(args, SIZES.values())
+    if name == "reu_search":
+        return await search(args, get, put)
+
     async def hardware():
         return detect(await get("/v1/configs/" + quote(CATEGORY)))
 

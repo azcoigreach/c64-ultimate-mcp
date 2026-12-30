@@ -10,6 +10,8 @@ See the [build history and release workflow](BUILDS.md). Start feature branches 
 
 Open [inspector/index.html](inspector/index.html) from a local checkout to explore a 16 MiB sample or compare two raw REU images offline. On Linux, run `xdg-open inspector/index.html` from the repository root.
 
+Use [regions and search](docs/reu.md#regions-search-and-previews) to navigate a PAK layout. Jump to **Antenna sprites** in the sample and open **Preview**. Use `reu_memory_map` and `reu_search` to inspect the same ranges from MCP.
+
 The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and hardware comparison. The inspector works offline or through an [optional loopback viewer](docs/reu.md#live-viewer) in the MCP process. Live transfers require a dedicated C64 session running the REU2 helper. Writes and temporary tests require a reserved range and explicit confirmation. See the [hardware test procedure and results](docs/reu.md#physical-c64u-diagnostic).
 
 ## Features

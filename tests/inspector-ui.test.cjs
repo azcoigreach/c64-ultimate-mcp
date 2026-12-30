@@ -125,3 +125,99 @@ test('cancel and source switch discard delayed captures',async()=>{
   assert.equal($('mode').textContent,'Sample data');
   assert.equal($('addr').value,'00FFFE');
 });
+
+test('named regions, cross-bank searches, export and accessible comparison states',async()=>{
+  const {$,load,jump,run}=fixture();
+  assert.match($('regionStatus').textContent,/Sector header · allocated · Changed/);
+  const bytes=new Uint8Array(131072);
+  bytes.set(new TextEncoder().encode('ABABA'),65534);
+  await load('file','episode.reu',bytes);
+  assert.match($('regionStatus').textContent,/Allocation unknown · Unverified/);
+  const map={capacity_bytes:bytes.length,regions:[{address:'FFFE',length:5,name:'Lines',state:'reserved'}]};
+  $('mapFile').files=[{size:100,text:async()=>JSON.stringify(map)}];
+  await $('mapFile').onchange();
+  $('regionJump').value='0';$('visitRegion').click();
+  assert.equal($('addr').value,'00FFFE');
+  assert.match($('regionStatus').textContent,/Lines · reserved/);
+  for(const [mode,query] of [['hex','41 42 41'],['text','ABA']]){
+    $('findType').value=mode;$('pattern').value=query;$('scope').value='0';
+    $('searchPane').onsubmit({preventDefault(){}});
+    assert.match($('hits').textContent,/1 \/ 2/);
+    $('nextHit').click();assert.equal($('addr').value,'010000');
+    $('lastHit').click();assert.equal($('addr').value,'00FFFE');
+  }
+  assert.deepEqual([...run("exportBytes('fffe','5').bytes")],[65,66,65,66,65]);
+  assert.throws(()=>run("exportBytes('1ffff','2')"));
+  assert.throws(()=>run("readRegions({capacity_bytes:131072,regions:[{address:'0',length:1,name:'A',state:'free'},{address:'0',length:1,name:'B',state:'reserved'}]},131072)"),/overlap/);
+  await load('ref','expected.reu',bytes);
+  jump('010001');assert.match($('regionStatus').textContent,/Lines · reserved · Verified/);
+  assert.equal(run("searchBytes(new Uint8Array(160),[0,0],0,160).hits.length"),128);
+});
+test('bookmark persistence, removal and source isolation',async()=>{
+  const store=new Map(),extra={localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)}};
+  const first=fixture(extra);
+  first.jump('FFFFFF');first.$('markName').value='Top';
+  first.$('bookmarksPane').onsubmit({preventDefault(){}});
+  const {$,load}=fixture(extra);
+  $('visit').click();assert.equal($('addr').value,'FFFFFF');
+  await load('file','small.reu',new Uint8Array(131072));
+  assert.equal($('visit').disabled,true);
+  $('sample').click();$('forget').click();
+  assert.equal(fixture(extra).$('visit').disabled,true);
+});
+test('sprite preview uses MSB first, skips padding and hides incomplete frames',()=>{
+  const {$,run,jump}=fixture();
+  const drawn=[];
+  $('pixels').getContext=()=>({fillRect:(...coords)=>drawn.push(coords)});
+  $('format').value='sprite';
+  jump('030000');$('showPreview').click();
+  assert.equal($('pixels').width,24);
+  assert.equal($('pixels').height,21);
+  assert.ok(drawn.length>1);
+  assert.deepEqual([...run('pixelsFor([129,64])')],[1,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0]);
+  $('nextFrame').click();assert.equal($('addr').value,'030040');
+  $('format').value='char';$('format').onchange();
+  assert.equal($('pixels').width,8);
+  jump('FFFFFF');assert.equal($('pixels').hidden,true);
+});
+test('unsampled and expired ranges cannot be searched or exported',async()=>{
+  const {$,run}=fixture({fetch:async()=>capture()});
+  await run('connectReader()');
+  assert.throws(()=>run("exportBytes('ff','2')"));
+  $('pattern').value='00';$('findType').value='hex';
+  $('searchPane').onsubmit({preventDefault(){}});
+  assert.match($('hits').textContent,/128 of 256/);
+  run('expirePage()');
+  assert.equal($('hits').textContent,'');
+  assert.throws(()=>run("exportBytes('00','1')"));
+  $('searchPane').onsubmit({preventDefault(){}});
+  assert.match($('message').textContent,/Capture/);
+});
+test('live preview controls cannot request another page or use expired bytes',async()=>{
+  let reads=0;
+  const {$,run,jump}=fixture({fetch:async url=>{
+    reads++;
+    return capture({address:url.split('/').pop()});
+  }});
+  await run('connectReader()');
+  await run('go(0x100)');
+  $('pixels').getContext=()=>({fillRect(){}});
+  $('format').value='sprite';$('showPreview').click();
+  assert.equal($('prevFrame').disabled,true);
+  $('prevFrame').click();
+  assert.equal($('nextFrame').disabled,false);
+  $('nextFrame').click();assert.equal($('addr').value,'000140');
+  jump('0001C0');assert.equal($('nextFrame').disabled,true);
+  $('nextFrame').click();
+  $('format').value='char';$('format').onchange();
+  jump('0001F1');assert.equal($('nextFrame').disabled,true);
+  jump('0001F0');assert.equal($('nextFrame').disabled,false);
+  run('staleAt=Date.now()-1');
+  $('nextFrame').click();
+  assert.equal($('addr').value,'0001F0');
+  assert.equal($('pixels').hidden,true);
+  assert.equal($('prevFrame').disabled,true);
+  assert.equal($('nextFrame').disabled,true);
+  assert.equal(reads,2);
+  $('disconnect').click();
+});
