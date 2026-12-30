@@ -206,6 +206,9 @@ class Operations(unittest.IsolatedAsyncioTestCase):
 @patch.dict(os.environ, {"C64_REU_READER": "1", "C64_REU_WRITE_RANGE": "00FF80-01FFFF"})
 class VerifiedDMA(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        session = patch.object(reu, "MACHINE", reu.MachineSession())
+        session.start()
+        self.addCleanup(session.stop)
         self.fake = FakeReader()
 
     async def call(self, name, address="00FFF0", **options):
@@ -297,9 +300,9 @@ class VerifiedDMA(unittest.IsolatedAsyncioTestCase):
 class MachineSession(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         # Contended asyncio locks belong to the test's isolated event loop.
-        lock = patch.object(reu, "MACHINE_LOCK", asyncio.Lock())
-        lock.start()
-        self.addCleanup(lock.stop)
+        session = patch.object(reu, "MACHINE", reu.MachineSession())
+        session.start()
+        self.addCleanup(session.stop)
         self.fake = FakeReader()
 
     async def test_machine_calls_wait_for_scratch_verification(self):
@@ -369,16 +372,134 @@ class MachineSession(unittest.IsolatedAsyncioTestCase):
             image = Path(directory) / "offline.reu"
             image.write_bytes(bytes(128 * 1024))
             args = dict(source="image", image=str(image), address="00FFF0", length=1)
-            async with reu.MACHINE_LOCK:
+            async with reu.MACHINE.lock:
                 result = await asyncio.wait_for(server.call_tool("reu_read", args), 1)
             self.assertEqual(json.loads(result[0].text)["data"], "00")
 
     async def test_cancelled_reset_never_reaches_machine(self):
         with patch.object(server, "api_put", AsyncMock()) as put:
-            async with reu.MACHINE_LOCK:
+            async with reu.MACHINE.lock:
                 reset = asyncio.create_task(server.call_tool("reset_machine", {}))
                 await asyncio.sleep(0)
                 reset.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await reset
+            put.assert_not_awaited()
+
+    async def interrupted_test(self, failure):
+        """The helper accepted TEST, but has not yet published completion."""
+        accepted, resume = asyncio.Event(), asyncio.Event()
+        mutations = []
+
+        async def put(path, **params):
+            if params == {"address": "C005", "data": "04"}:
+                self.fake.box[5] = reu.TEST
+                accepted.set()
+                await resume.wait()
+                if failure == "lost":
+                    return {"errors": ["lost REST reply"]}
+                if failure == "timeout":
+                    return {"errors": []}  # Leave state busy until the poll limit.
+                self.fail("Cancelled request resumed")
+            if path == "/v1/machine:writemem" and params.get("address") != "C200":
+                return await self.fake.put(path, **params)
+            mutations.append(path)
+            return {"errors": []}
+
+        args = dict(source="reader", address="00FFF0", length=32, confirm_write=True)
+        with patch.object(server, "api_get", self.fake.get), patch.object(server, "api_put", put):
+            scratch = asyncio.create_task(server.call_tool("reu_test", args))
+            await asyncio.wait_for(accepted.wait(), 2)
+            reset = asyncio.create_task(server.call_tool("reset_machine", {}))
+            write = asyncio.create_task(server.call_tool("write_memory", {"address": "C200", "data": "aa"}))
+            await asyncio.sleep(0)
+            if failure == "cancel":
+                scratch.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await scratch
+            else:
+                with self.assertLogs(server.logger, level="ERROR"):
+                    if failure != "deadline":
+                        resume.set()
+                    result = await asyncio.wait_for(scratch, 2)
+                self.assertIn("errors", json.loads(result[0].text))
+            replies = await asyncio.wait_for(asyncio.gather(reset, write), 2)
+            self.assertEqual(mutations, [])
+            for reply in replies:
+                self.assertIn("blocked", json.loads(reply[0].text)["errors"][0])
+            with self.assertRaisesRegex(RuntimeError, "blocked"):
+                await reu.execute("reu_read", dict(source="reader", address="0", length=1),
+                                  self.fake.get, put)
+
+    async def test_cancel_after_publication_blocks_queued_mutations(self):
+        await self.interrupted_test("cancel")
+
+    async def test_timeout_after_publication_blocks_queued_mutations(self):
+        await self.interrupted_test("timeout")
+
+    async def test_lost_response_blocks_queued_mutations(self):
+        await self.interrupted_test("lost")
+
+    async def test_transaction_deadline_during_publish(self):
+        with patch.object(reu, "TRANSACTION_TIMEOUT", 0.4):
+            await self.interrupted_test("deadline")
+
+    async def test_resume_only_after_matching_live_completion(self):
+        await self.interrupted_test("lost")
+        box = self.fake.box
+        sent = list(self.fake.writes)
+
+        async def detect():
+            return await reu.execute("reu_detect", {}, self.fake.get, self.fake.put)
+
+        with self.assertRaisesRegex(RuntimeError, "blocked"):
+            await detect()
+        # Simulate late completion. A stale token, wrong target, wrong size,
+        # failed DMA, or stopped helper must never clear the block.
+        box[5] = 0
+        box[7] = box[6]
+        complete = box[:]
+        for index in (0, 6, 8, 11, 12):
+            box[:] = complete
+            box[index] ^= 2
+            if index == 6:
+                box[7] = box[6]
+            with self.subTest(index=index), self.assertRaises(RuntimeError):
+                await detect()
+            with self.assertRaisesRegex(RuntimeError, "blocked"):
+                reu.MACHINE.require_ready()
+        box[:] = complete
+        self.fake.mode = "stale"
+        with self.assertRaisesRegex(RuntimeError, "blocked"):
+            await detect()
+        self.fake.mode = "ok"
+        with self.assertRaises(ValueError):
+            await reu.execute("reu_detect", {}, AsyncMock(return_value={"errors": ["offline"]}), None)
+        with self.assertRaisesRegex(RuntimeError, "blocked"):
+            reu.MACHINE.require_ready()
+        self.assertTrue((await detect())["completion_confirmed"])
+        self.assertEqual(self.fake.writes, sent)
+        with patch.object(server, "api_put", AsyncMock(return_value={"errors": []})) as put:
+            await server.call_tool("reset_machine", {})
+            put.assert_awaited_once_with("/v1/machine:reset")
+
+    async def test_late_restore_failure_protects_backup(self):
+        await self.interrupted_test("cancel")
+        box = self.fake.box
+        box[5], box[7], box[12] = 0, box[6], 3
+        with self.assertRaisesRegex(RuntimeError, "RESTORE FAILED"):
+            await reu.execute("reu_detect", {}, self.fake.get, self.fake.put)
+        box[12] = 0
+        with self.assertRaisesRegex(RuntimeError, "RESTORE FAILED"):
+            await reu.execute("reu_detect", {}, self.fake.get, self.fake.put)
+        with (patch.object(server, "api_get", AsyncMock(return_value={"data": "aa"})) as get,
+              patch.object(server, "api_put", AsyncMock()) as put):
+            result = await server.call_tool("read_memory", {"address": "C200", "length": 1})
+            self.assertEqual(json.loads(result[0].text)["data"], "aa")
+            for name, args in [("read_memory", {"address": "C2FF", "length": 2}),
+                               ("read_memory", {"address": "DF00", "length": 1}),
+                               ("reset_machine", {}), ("write_memory", {"address": "C200", "data": "00"})]:
+                result = await server.call_tool(name, args)
+                self.assertIn("blocked", json.loads(result[0].text)["errors"][0])
+            get.assert_awaited_once()
             put.assert_not_awaited()

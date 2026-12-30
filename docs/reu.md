@@ -27,7 +27,7 @@ Use the server from this checkout. The original C64 `read_memory` and `write_mem
 
 **The last example permanently overwrites two bytes.** Reserve space and save the originals before using it. The test temporarily changes memory and attempts to restore it.
 
-Detection reads configuration only. It reports `capacity_tested: false`. Image paths are local to the MCP server. Full raw images must be 128, 256 or 512 KiB or 1, 2, 4, 8 or 16 MiB. The server returns an eight-digit CRC32 for the requested range. Verification compares every byte, returns a count and lists up to 16 mismatches with absolute addresses. Read smaller ranges to drill down.
+Detection reads the configured capacity and reports `capacity_tested: false`. If a command is still unconfirmed, it also [checks the mailbox](#interrupted-commands). Image paths are local to the MCP server. Full raw images must be 128, 256 or 512 KiB or 1, 2, 4, 8 or 16 MiB. The server returns an eight-digit CRC32 for the requested range. Verification compares every byte, returns a count and lists up to 16 mismatches with absolute addresses. Read smaller ranges to drill down.
 
 ## Dedicated hardware session
 
@@ -74,7 +74,16 @@ The server checks the signature, heartbeat and idle tokens, stages and verifies 
 
 STASH runs hardware COMPARE followed by FETCH. The server checks the returned bytes independently. The temporary test inverts each original byte and uses the same write path. The helper backs up the original bytes first, restores them and runs a second COMPARE before acknowledging, even if the network reply is lost. The host then rereads the interval and its available neighbors. The test CRC describes the test pattern read back before restoration.
 
-**On a timeout, disconnect, or error, stop issuing requests.** A timeout leaves the outcome uncertain. Inspect the command, tokens and status before taking action. Preserve the backup at `$C200` and the original image before restarting or reusing scratch memory. A failed restoration blocks subsequent transfers. If the host finds different bytes after the helper reports restoration, it returns the original range in `recovery_hex`. A power loss, reset or competing client can defeat restoration.
+### Interrupted commands
+
+The C64 can keep working after a timeout, cancellation or lost REST reply. If the server cannot confirm a published command, it rejects queued and new device operations. It never retries the command automatically. Local tools and offline images remain available.
+
+1. Leave the C64 and helper running. Keep the same MCP process open. The block is held in that process and cannot protect against a restart, a second client or power loss.
+2. Call `reu_detect` to check for late completion. It reads the mailbox without issuing DMA commands. To unblock, the helper must be idle with a changing heartbeat, an intact signature, matching request and completion tokens, the original address and length, and a valid result. A busy helper, an unreadable or stale reply, or a DMA error keeps the block in place.
+3. A response containing `completion_confirmed: true` means the helper finished. It does not establish that the original operation passed host verification. Reread the range and its guards against the saved originals before continuing. Previously rejected requests are discarded.
+4. If completion cannot be confirmed, use `read_memory` to inspect the header at `$C000` (13 bytes) and preserve the backup at `$C200` (up to 256 bytes). During the block, only reads wholly within `$C000–$C2FF` are allowed through this tool. An explicit restoration failure keeps the session blocked even if a later status changes. Preserve the backup and original image and resolve recovery before restarting the server or reusing scratch space.
+
+If normal host verification finds different bytes after the helper reports restoration, the test returns the original range in `recovery_hex`.
 
 ## Physical C64U diagnostic
 

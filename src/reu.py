@@ -3,6 +3,7 @@ import asyncio
 import os
 import re
 import zlib
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,9 +14,9 @@ BANK = 65536
 MAX_SIZE = 256 * BANK
 PAGE = 256
 MAX_READ = 4096
+TRANSACTION_TIMEOUT = 30
 SIZES = {**{f"{n} KB": n * 1024 for n in (128, 256, 512)},
          **{f"{n} MB": n * 1024**2 for n in (1, 2, 4, 8, 16)}}
-MACHINE_LOCK = asyncio.Lock()
 
 
 def detect(response):
@@ -90,6 +91,67 @@ HEADER = 13
 FETCH, STASH, COMPARE, TEST = range(1, 5)
 
 
+@dataclass
+class PendingCommand:
+    operation: int
+    token: int
+    target: bytes
+    restore_failed: bool = False
+
+    def check_completion(self, header):
+        if header[5:12] != bytes([0, self.token, self.token]) + self.target:
+            raise RuntimeError("REU completion does not match the outstanding command")
+        status = header[12]
+        if status == 3:
+            self.restore_failed = True
+            raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
+        if status > 1 or (status and self.operation == FETCH):
+            raise RuntimeError("DMA failed. Check the scratch area before retrying.")
+        return status
+
+
+@dataclass
+class MachineSession:
+    """The hardware can outlive its caller. Access pending only under lock."""
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    pending: PendingCommand | None = None
+
+    def require_ready(self):
+        if self.pending is not None:
+            if self.pending.restore_failed:
+                raise RuntimeError("RESTORE FAILED. Device blocked. Preserve the backup at $C200.")
+            raise RuntimeError("Device blocked by an unconfirmed REU command. "
+                               "Use reu_detect to check completion before retrying.")
+
+    async def reconcile(self, get):
+        if self.pending is None:
+            return False
+        if self.pending.restore_failed:
+            self.require_ready()
+        # Read only. Never resend an ambiguous command or trust an idle flag alone.
+        try:
+            await Mailbox(get, None, MAX_SIZE).idle(self.pending)
+        except RuntimeError as exc:
+            if self.pending.restore_failed:
+                self.require_ready()
+            raise RuntimeError("Device blocked. Cannot confirm REU completion. "
+                               "Keep the helper running and preserve $C200.") from exc
+        self.pending = None
+        return True
+
+
+MACHINE = MachineSession()
+
+
+def scratch_read(args):
+    """Permit inspection of the header and backup without touching I/O registers."""
+    address, count = args.get("address"), args.get("length", 256)
+    if not isinstance(address, str) or not re.fullmatch(r"[0-9A-Fa-f]{4}", address):
+        return False
+    start = int(address, 16)
+    return type(count) is int and BOX <= start < start + count <= BOX + 0x300
+
+
 class Mailbox:
     """One outstanding request, published only after staging and checking its data."""
 
@@ -97,6 +159,7 @@ class Mailbox:
         self.get = get
         self.put = put
         self.capacity = capacity
+        self.pending = None
 
     async def read(self, addr, count):
         result = await self.get("/v1/machine:readmem", address=f"{addr:04X}", length=count)
@@ -119,13 +182,15 @@ class Mailbox:
             raise RuntimeError("Start the dedicated REU2 helper on the C64U first")
         return raw
 
-    async def idle(self):
+    async def idle(self, pending=None):
         header = await self.header()
         if header[5] or header[6] != header[7]:
             raise RuntimeError("Helper busy or incomplete request")
-        if header[12] == 3:
+        if pending is not None:
+            pending.check_completion(header)
+        elif header[12] == 3:
             raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
-        if header[12] > 1:
+        elif header[12] > 1:
             raise RuntimeError("Previous DMA error. Inspect the backup before restarting.")
         for _ in range(4):
             await asyncio.sleep(0.03)
@@ -157,6 +222,8 @@ class Mailbox:
         staged = await self.header()
         if staged[5:12] != bytes([0, token, fresh[7]]) + target:
             raise RuntimeError("Request header changed. Command not issued.")
+        # A cancelled PUT may already have reached the C64. Arm before sending.
+        self.pending = PendingCommand(operation, token, target)
         await self.send(BOX + 5, bytes([operation]))
         for _ in range(20):
             ready = await self.header()
@@ -169,11 +236,8 @@ class Mailbox:
             await asyncio.sleep(0.02)
         else:
             raise TimeoutError("REU helper timed out")
-        status = ready[12]
-        if status == 3:
-            raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
-        if status > 1 or (status and operation == FETCH):
-            raise RuntimeError("DMA failed. Check the scratch area before retrying.")
+        status = self.pending.check_completion(ready)
+        self.pending = None
         data = await self.read(BUFFER, size)
         if (await self.header())[5:] != ready[5:]:
             raise RuntimeError("Helper changed during data transfer")
@@ -234,7 +298,7 @@ def definitions():
     address = {"type": "string", "pattern": "^[a-fA-F0-9]{1,6}$",
                "description": "24-bit REU address in hex, e.g. 00FFF0"}
     descriptions = {
-        "reu_detect": "Report configured REU size without testing capacity.",
+        "reu_detect": "Report configured REU size. Recheck an unconfirmed command before unblocking device tools.",
         "reu_read": "Read REU bytes and return hex and CRC32.",
         "reu_checksum": "Calculate CRC32 for an REU range.",
         "reu_verify": "Verify expected bytes and return up to 16 mismatch details.",
@@ -272,8 +336,11 @@ async def execute(name, args, get, put):
         return detect(await get("/v1/configs/" + quote(CATEGORY)))
 
     if name == "reu_detect":
-        async with MACHINE_LOCK:
-            return await hardware()
+        async with MACHINE.lock:
+            result = await hardware()
+            if await MACHINE.reconcile(get):
+                result["completion_confirmed"] = True
+            return result
     commands = {"reu_read": FETCH, "reu_checksum": FETCH, "reu_verify": FETCH,
                 "reu_compare": COMPARE, "reu_write": STASH, "reu_test": TEST}
     if name not in commands:
@@ -301,7 +368,8 @@ async def execute(name, args, get, put):
     elif source == "reader" and "image" not in args:
         if os.getenv("C64_REU_READER") != "1":
             raise ValueError("Dedicated reader disabled. See the REU guide before opting in.")
-        async with MACHINE_LOCK:
+        async with MACHINE.lock:
+            MACHINE.require_ready()
             config = await hardware()
             if not config["enabled"]:
                 raise ValueError("REU is disabled or in GeoRAM mode")
@@ -309,10 +377,13 @@ async def execute(name, args, get, put):
             mailbox = Mailbox(get, put, config["capacity_bytes"])
             try:
                 result = await asyncio.wait_for(
-                    mailbox.transaction(operation, offset, length, expected), timeout=30
+                    mailbox.transaction(operation, offset, length, expected), timeout=TRANSACTION_TIMEOUT
                 )
             except (asyncio.TimeoutError, TimeoutError) as exc:
                 raise RuntimeError("REU timeout. Check the helper and target before retrying.") from exc
+            finally:
+                # Runs on cancellation, timeouts and transport errors, before lock release.
+                MACHINE.pending = mailbox.pending
     else:
         raise ValueError("Use reader for hardware or image with a file for offline reads")
     result["source"] = source

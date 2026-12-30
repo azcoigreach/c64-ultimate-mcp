@@ -808,7 +808,13 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageCo
     """Keep each device operation together, even when it makes several requests."""
     if name.startswith("reu_") or name in _LOCAL_TOOLS:
         return await _dispatch_tool(name, arguments)
-    async with reu.MACHINE_LOCK:
+    async with reu.MACHINE.lock:
+        # Check after acquiring the lock, including for calls queued before a failure.
+        if not (name == "read_memory" and reu.scratch_read(arguments)):
+            try:
+                reu.MACHINE.require_ready()
+            except RuntimeError as exc:
+                return [TextContent(type="text", text=json.dumps({"errors": [str(exc)]}))]
         return await _dispatch_tool(name, arguments)
 
 
