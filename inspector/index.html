@@ -21,6 +21,7 @@ header{margin-bottom:23px}
 .muted,footer,.legend{color:var(--muted);font-size:12px}
 .tag,.key{font:600 11px var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
 .tag{padding:6px 10px;border:1px solid #3a536d;border-radius:5px;color:#b1cfff}
+#mode{border-radius:20px}#mode:before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;background:currentColor;border-radius:50%;vertical-align:2px}
 button,input,select{border:1px solid #394963;border-radius:6px;background:#1e293d;padding:8px 12px;color:var(--ink);font:inherit}
 button,select{cursor:pointer}
 button:hover:not(:disabled),select:hover{background:#334360}
@@ -48,13 +49,14 @@ input{font-family:var(--mono);text-transform:uppercase;width:9ch;background:#0c1
 .changed{background:#f49770;color:#271b1e}
 .changed:after{content:"";width:4px;height:4px;background:#381c17;border-radius:50%;position:absolute;top:calc(50% - 2px);left:calc(50% - 2px)}
 .bank[aria-pressed=true]{outline:2px solid white;outline-offset:1px;z-index:1}
+.bank:focus-visible{outline:2px solid var(--mint);outline-offset:1px;z-index:2}
 .bank:hover:not(:disabled){background:#acd7ff}
 .legend{gap:10px;padding:0 18px 14px}
 .legend span{display:flex;gap:5px;align-items:center}
 .swatch{width:11px}
 #banknote{padding:13px 18px;border-top:1px solid var(--edge);font:12px/1.65 var(--mono);color:#bfcee5}
 #dump{position:relative;padding:12px 16px;overflow-x:auto;font:clamp(12px,1.04vw,14px)/1.5 var(--mono)}
-.line{display:grid;grid-template-columns:8ch repeat(16,minmax(3ch,1fr)) 17ch;align-items:center;min-width:74ch}
+.line{display:grid;grid-template-columns:8ch repeat(16,minmax(3ch,1fr)) 17ch;align-items:center;min-width:75ch}
 .line:first-child{color:var(--muted);padding-bottom:7px;font-size:inherit}
 .line>span{text-align:center}
 .line>span:first-child{text-align:left;color:#94a9cd}
@@ -71,6 +73,17 @@ input{font-family:var(--mono);text-transform:uppercase;width:9ch;background:#0c1
 #detail strong{font:500 18px var(--mono);display:block;margin-top:6px}
 footer{margin-top:16px;justify-content:space-between}
 footer button{background:none;border:none;padding:4px;color:var(--mint)}
+[hidden]{display:none!important}
+.meta{padding:11px 18px;border-top:1px solid var(--edge);font:12px/1.6 var(--mono);color:var(--muted)}
+#position{color:var(--ink)}
+#pageCrc{color:#abbffa}
+#banknote{min-height:62px}
+#dump .line button:focus-visible{outline-offset:-2px}
+#addr{width:11ch}
+#detail .warn{text-decoration:underline}
+#map .bank[aria-pressed=true]:before{content:"";position:absolute;inset:2px;border:1px solid #fff9;border-radius:2px}
+@media(min-width:1101px){.layout{grid-template-columns:minmax(320px,33%) minmax(0,1fr)}}
+@media(max-width:1100px) and (min-width:820px){.layout>section:first-child{display:grid;grid-template-columns:380px 1fr;align-items:center}.layout>section:first-child .head{grid-column:1/-1}#map{grid-row:2/4;width:100%}.legend{padding-top:16px}}
 @media(max-width:1100px){.layout{grid-template-columns:1fr}.source{grid-template-columns:1fr 1fr}#detail{grid-template-columns:repeat(4,1fr)}#map{max-width:420px}}
 @media(max-width:610px){.source{grid-template-columns:1fr}.spacer{display:none}#detail{grid-template-columns:repeat(2,1fr)}header .tools{width:100%}.head,.source{padding:12px}#dump{position:relative;padding:10px}}
 </style>
@@ -92,9 +105,9 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 <div class="layout">
   <section class="panel">
     <div class="head row"><h2>Bank map</h2><span id="capacity" class="muted"></span></div>
-    <div id="map" role="group" aria-label="Banks in hex, row is high digit"></div>
+    <div id="map" role="group" aria-label="Banks in hex. Row is high digit. Use arrows to select a bank."></div>
     <div class="legend"><span><i class="swatch"></i>All zero</span><span><i class="swatch filled"></i>Nonzero</span><span><i class="swatch dense"></i>≥50% nonzero</span><span><i class="swatch changed"></i>Differs</span></div>
-    <div id="banknote"></div>
+    <div id="banknote" aria-live="polite"></div>
   </section>
   <section class="panel">
     <div class="head row">
@@ -103,12 +116,13 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
       <div class="tools"><select id="encoding" aria-label="Character display"><option>ASCII</option><option>PETSCII</option></select>
         <button id="back" aria-label="Previous page">←</button><button id="forward" aria-label="Next page">→</button></div>
     </div>
-    <div id="dump" tabindex="0" role="group" aria-label="Hex dump. Use arrow keys for bytes or Page Up and Page Down."></div>
+    <div id="dump" tabindex="0" role="grid" aria-label="Hex dump. Use arrow keys for bytes or Page Up and Page Down."></div>
+    <div class="row meta"><span id="position"></span><span class="spacer"></span><span id="pageCrc"></span></div>
   </section>
 </div>
 <section class="panel" id="detail" aria-label="Selected byte" aria-live="polite"></section>
 <footer>
-<span id="build">Build 0.2.20</span>
+<span id="build">Build 0.2.21</span>
 <span>Read-only · Local files stay on this device · Arrows move between bytes · Page Up / Down moves 256 bytes</span>
 <button id="sample">Reset to sample</button></footer>
 </main>
@@ -117,7 +131,7 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 const BANK=65536, MAX=256*BANK, PAGE=256;
 const hex=(value,width=2)=>value.toString(16).toUpperCase().padStart(width,'0');
 const addr=value=>'$'+hex(value,6);
-const validSize=size=>size>=2*BANK && size<=MAX && (size & (size-1))===0;
+const validSize=size=>Number.isInteger(size) && size>=2*BANK && size<=MAX && (size & (size-1))===0;
 function parseAddress(input,size){
   const raw=input.trim().replace(/^(?:\$|0x)/i,'');
   if(!/^[\da-f]{1,6}$/i.test(raw) || parseInt(raw,16)>=size)
@@ -134,6 +148,14 @@ function glyph(b,pet=false){
     if(b>=96)return '·';
   }
   return b>=32 && b<127 ? String.fromCharCode(b) : '·';
+}
+function crc32(bytes){
+  let crc=0xffffffff;
+  for(const byte of bytes){
+    crc^=byte;
+    for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  return hex((crc^0xffffffff)>>>0,8);
 }
 function analyze(data,ref){
   if(!validSize(data.length))throw Error('Use a raw .reu file of 128, 256 or 512 KiB, or 1, 2, 4, 8 or 16 MiB.');
@@ -190,7 +212,7 @@ function install(bytes,reference,name,base,isSample){
   $('diffs').className=ref?(count?'warn':'ok'):'';
   $('next').disabled=$('prev').disabled=count===0;
   $('clear').disabled=!ref;
-  $('capacity').textContent=stats.banks.length+' banks · '+data.length/1048576+' MiB';
+  $('capacity').textContent=stats.banks.length+' banks · '+(data.length<1048576?data.length/1024+' KiB':data.length/1048576+' MiB');
   const map=$('map');
   map.replaceChildren(el('span',''));
   for(let i=0;i<16;i++)map.append(el('span',hex(i,1),'axis'));
@@ -222,19 +244,31 @@ function go(value){
   $('back').disabled=page===0;
   $('forward').disabled=page+PAGE===data.length;
   $('banknote').textContent='Bank $'+hex(bank)+' · '+s.used.toLocaleString()+' nonzero bytes'+(ref?' · '+s.diff.toLocaleString()+' different':'');
+  $('pageCrc').textContent='Page CRC32  '+crc32(data.subarray(page,page+PAGE));
+  const diff=ref && data[pos]!==ref[pos];
+  $('position').textContent='Bank $'+hex(bank)+' / Offset $'+hex(pos&65535,4)+
+    (ref?(diff?' · Changed $'+hex(ref[pos])+' → $'+hex(data[pos]):' · Matches reference'):'');
+  $('position').className=diff?'warn':'';
   const dump=$('dump'),labels=el('div','','line');
+  labels.setAttribute('aria-hidden','true');
   labels.append(el('span','Offset'));
   for(let i=0;i<16;i++)labels.append(el('span',hex(i)));
   labels.append(el('div',$('encoding').value,'chars'));
   dump.replaceChildren(labels);
   for(let start=page;start<page+PAGE;start+=16){
     const row=el('div','','line'+(start===(pos&~15)?' active':''));
+    row.setAttribute('role','row');
     const chars=el('div','','chars');
-    row.append(el('span',addr(start)));
+    chars.setAttribute('aria-hidden','true');
+    const heading=el('span',addr(start));
+    heading.setAttribute('role','rowheader');
+    row.append(heading);
     for(let i=start;i<start+16;i++){
       const b=data[i],different=ref && ref[i]!==b;
       const btn=el('button',hex(b),i===pos?'selected':different?'delta':b?'':'zero');
       btn.tabIndex=-1;
+      btn.setAttribute('role','gridcell');
+      btn.setAttribute('aria-selected',String(i===pos));
       if(i===pos)btn.id='selectedByte';
       btn.title=addr(i)+' = $'+hex(b)+(different?' · expected $'+hex(ref[i]):'');
       btn.setAttribute('aria-label',btn.title);
@@ -258,6 +292,16 @@ function go(value){
   }
 }
 function moveKey(e,index,bank=false){
+  if(e.key==='Home'||e.key==='End'){
+    e.preventDefault();
+    const last=e.key==='End',width=bank?16:PAGE;
+    const limit=bank?stats.banks.length:data.length;
+    const base=e.ctrlKey?0:index-index%width;
+    const target=last?Math.min(limit,e.ctrlKey?limit:base+width)-1:base;
+    go(bank?target*BANK:target);
+    if(bank)$('b'+target).focus();
+    return;
+  }
   const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-16,ArrowDown:16,PageUp:-256,PageDown:256}[e.key];
   if(!step)return;
   e.preventDefault();
@@ -279,6 +323,7 @@ async function load(input,compare){
     if(!/\.reu$/i.test(file.name)||!validSize(file.size))throw Error('Choose a full .reu image of 128 KiB to 16 MiB, in powers of two.');
     const bytes=new Uint8Array(await file.arrayBuffer());
     if(id!==generation)return;
+    if(bytes.length!==file.size)throw Error('The file changed during the read. Try again.');
     if(compare)install(data,bytes,sourceName,file.name,sample);
     else install(bytes,null,file.name,'',false);
   }catch(err){if(id===generation)$('message').textContent=err.message}
