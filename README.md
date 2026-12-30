@@ -2,6 +2,12 @@
 
 Model Context Protocol (MCP) server for developing on the Commodore 64 Ultimate device. This MCP server provides tools for AI assistants to help you program directly on your C64 Ultimate via its REST API, FTP server, and DMA capabilities.
 
+## REU memory inspector
+
+Open [inspector/index.html](inspector/index.html) from a local checkout to explore a 16 MiB sample or compare two raw REU images offline. On Linux, run `xdg-open inspector/index.html` from the repository root.
+
+The [REU guide](docs/reu.md) covers `reu_detect`, `reu_read`, `reu_checksum`, `reu_verify` and the experimental, opt-in ca65 reader. The visual inspector reads files. Hardware reads require a dedicated session.
+
 ## Features
 
 ### 🎮 Machine Control

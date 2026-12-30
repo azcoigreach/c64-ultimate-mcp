@@ -27,6 +27,7 @@ from mcp.types import (
     LoggingLevel
 )
 import mcp.server.stdio
+import reu
 from assembler import assemble_source, DEFAULT_ASSEMBLER, SUPPORTED_ASSEMBLERS
 from graphics.converter import (
     convert_bitmap as graphics_convert_bitmap,
@@ -202,6 +203,7 @@ def decode_screen_char(byte_val: int) -> str:
 async def list_tools() -> list[Tool]:
     """List available tools for C64 Ultimate development."""
     return [
+        *reu.definitions(),
         # System Information
         Tool(
             name="get_version",
@@ -800,7 +802,9 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageCo
         result = None
         
         # System Information
-        if name == "get_version":
+        if name.startswith("reu_"):
+            result = await reu.execute(name, arguments, api_get, api_put)
+        elif name == "get_version":
             result = await api_get("/v1/version")
         
         # Machine Control
@@ -1132,5 +1136,10 @@ async def main():
         )
 
 
-if __name__ == "__main__":
+def cli():
+    """Synchronous entry point for installed console scripts."""
     asyncio.run(main())
+
+
+if __name__ == "__main__":
+    cli()

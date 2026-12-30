@@ -37,9 +37,13 @@ Repository = "https://github.com/azcoigreach/c64-ultimate-mcp"
 Issues = "https://github.com/azcoigreach/c64-ultimate-mcp/issues"
 
 [project.scripts]
-c64-ultimate-mcp = "c64_ultimate_mcp:main"
-c64-ultimate-mcp-graphics = "graphics.cli:main"[tool.setuptools]
+c64-ultimate-mcp = "c64_ultimate_mcp:cli"
+c64-ultimate-mcp-graphics = "graphics.cli:main"
+
+[tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["c64_ultimate_mcp", "assembler", "tokenizer"][tool.setuptools.packages.find]
+py-modules = ["c64_ultimate_mcp", "assembler", "tokenizer", "reu"]
+
+[tool.setuptools.packages.find]
 where = ["src"]
 include = ["graphics*"]
