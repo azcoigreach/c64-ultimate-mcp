@@ -195,3 +195,24 @@ async def execute(name, args, get, put):
         raise
     return dict(previous=info, register=f"{value:02X}", selected_mhz=args["mhz"],
                 restore_register=f"{reu.MACHINE.turbo_original:02X}")
+
+
+async def shutdown(get, put):
+    """Reconcile lost replies under the machine lock before restoring speed."""
+    original = reu.MACHINE.turbo_original
+    if original is None:
+        return
+    for attempt in range(3):
+        try:
+            await reu.MACHINE.reconcile(get)
+            reu.MACHINE.require_ready()
+            break
+        except (RuntimeError, OSError) as exc:
+            if attempt == 2:
+                raise RuntimeError(f"Could not confirm idle device. $D031 restoration to ${original:02X} "
+                                   "pending. Confirm helper completion before manual recovery.") from exc
+            await asyncio.sleep(.1)
+    try:
+        await restore(reu.Mailbox(get, put, reu.MAX_SIZE))
+    except Exception as exc:
+        raise RuntimeError(f"Verify and recover $D031 manually. Expected ${original:02X}.") from exc

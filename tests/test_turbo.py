@@ -99,3 +99,22 @@ class TurboTests(IsolatedAsyncioTestCase):
         self.assertTrue(await reu.MACHINE.reconcile(self.get))
         reu.MACHINE.require_ready()
         self.assertEqual(self.writes.count(turbo.BOX+5),1)
+
+    async def test_shutdown_reconciles_before_restoring(self):
+        await self.call("turbo_set", mhz=8, confirm=True)
+        self.lost = True
+        with self.assertRaises(asyncio.CancelledError):
+            await self.call("benchmark", address="0", length=32, turbo_mhz=[64],
+                            repetitions=1, confirm=True)
+        self.ram[turbo.BOX+5] = 1
+        writes = self.writes.copy()
+        with self.assertRaisesRegex(RuntimeError, r"restoration to \$8F pending"):
+            await turbo.shutdown(self.get, self.put)
+        self.assertEqual(self.writes, writes)
+        self.assertEqual(reu.MACHINE.turbo_original, 0x8f)
+        self.ram[turbo.BOX+5] = 0
+        await turbo.shutdown(self.get, self.put)
+        reu.MACHINE.require_ready()
+        self.assertEqual(self.writes, writes+[turbo.REG])
+        self.assertEqual(self.ram[turbo.REG], 0x8f)
+        self.assertIsNone(reu.MACHINE.turbo_original)

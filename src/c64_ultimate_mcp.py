@@ -1169,9 +1169,7 @@ async def main():
             finally:
                 reu.MACHINE.watches.close()
                 async with reu.MACHINE.lock:
-                    if reu.MACHINE.turbo_original is not None:
-                        reu.MACHINE.require_ready()
-                        await c64_turbo.restore(reu.Mailbox(api_get, api_put, reu.MAX_SIZE))
+                    await c64_turbo.shutdown(api_get, api_put)
 
 
 def cli():
