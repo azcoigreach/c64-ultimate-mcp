@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(all(shutil.which(cmd) for cmd in ("ca65", "ld65", "x64sc")),
                      "requires cc65 and VICE x64sc")
 class EmulatedDMA(unittest.TestCase):
+    def test_turbo_probe(self):
+        self.run_image(["-D", "SIM"], program="examples/turbo_probe.s", rom="tests/turbo_rom.s")
+
     def test_fetch(self):
         self.run_image([])
 

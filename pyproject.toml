@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "c64-ultimate-mcp"
-version = "0.4.29"
+version = "0.4.30"
 description = "Model Context Protocol server for Commodore 64 Ultimate development"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -44,7 +44,7 @@ c64-ultimate-mcp-graphics = "graphics.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src", c64u_inspector = "inspector"}
-py-modules = ["c64_ultimate_mcp", "assembler", "asm_debug", "tokenizer", "reu", "reu_regions", "dma_trace", "reu_watch", "reu_snapshots", "inspector_server"]
+py-modules = ["c64_ultimate_mcp", "assembler", "c64_turbo", "asm_debug", "tokenizer", "reu", "reu_regions", "dma_trace", "reu_watch", "reu_snapshots", "inspector_server"]
 
 packages = ["graphics", "graphics.emitters", "graphics.encoders", "c64u_inspector"]
 

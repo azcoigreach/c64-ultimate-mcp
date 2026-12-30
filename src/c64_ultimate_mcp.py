@@ -29,6 +29,7 @@ from mcp.types import (
 import mcp.server.stdio
 import reu
 import asm_debug
+import c64_turbo
 from assembler import assemble_source, DEFAULT_ASSEMBLER, SUPPORTED_ASSEMBLERS
 from graphics.converter import (
     convert_bitmap as graphics_convert_bitmap,
@@ -45,7 +46,7 @@ load_dotenv(os.path.abspath(_env_path), override=False)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c64-ultimate-mcp")
 
-__version__ = "0.4.29"
+__version__ = "0.4.30"
 app = Server("c64-ultimate-mcp", version=__version__)
 
 # Configuration - can be overridden via environment variables
@@ -206,6 +207,7 @@ async def list_tools() -> list[Tool]:
     return [
         *reu.definitions(),
         *asm_debug.definitions(),
+        *c64_turbo.definitions(),
         # System Information
         Tool(
             name="get_version",
@@ -832,6 +834,8 @@ async def _dispatch_tool(name: str, arguments: Any) -> Sequence[TextContent | Im
         elif name == "debug_checkpoint":
             box = reu.Mailbox(api_get, api_put, reu.MAX_SIZE)
             result = await asm_debug.checkpoint(arguments, box.read, box.send)
+        elif name in ("turbo_get", "turbo_set", "benchmark"):
+            result = await c64_turbo.execute(name, arguments, api_get, api_put)
         elif name == "get_version":
             result = await api_get("/v1/version")
         
@@ -1164,6 +1168,8 @@ async def main():
                 await app.run(read_stream, write_stream, app.create_initialization_options())
             finally:
                 reu.MACHINE.watches.close()
+                async with reu.MACHINE.lock:
+                    await c64_turbo.shutdown(api_get, api_put)
 
 
 def cli():

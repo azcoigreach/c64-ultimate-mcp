@@ -126,7 +126,7 @@ READER_LOCK = ("127.0.0.1", 46464)
 @contextmanager
 def reader_owner():
     """Reserve a single REU2 reader in this host's network namespace."""
-    if os.getenv("C64_REU_READER") != "1":
+    if not any(os.getenv(k) == "1" for k in ("C64_REU_READER", "C64_TURBO", "C64_DEBUG")):
         yield
         return
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as owner:

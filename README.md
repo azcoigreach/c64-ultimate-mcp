@@ -22,6 +22,8 @@ The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and ha
 
 [Resolve ld65 symbols and debug cooperative checkpoints](docs/debugging.md) with `asm_symbols` and `debug_checkpoint`.
 
+[Profile CPU and DMA operations](docs/profiling.md) with `turbo_get`, `turbo_set` and `benchmark`.
+
 ## Features
 
 ### 🎮 Machine Control
