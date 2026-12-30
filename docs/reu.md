@@ -9,6 +9,8 @@ Open [the inspector](../inspector/index.html) from a checkout in a modern deskto
 3. Use **Open .reu** for the current dump, followed by **Compare image** for a known-good reference of the same size. A matching baseline proves equality only for the two captures. Select a bank, click a byte or enter a hex address. Arrow keys move within the focused map or hex view. Page Up and Page Down move 256 bytes in the hex view.
 4. The map counts nonzero bytes. Allocation requires an application map. A dot marks a bank with differences. The text preview approximates printable uppercase PETSCII. Unsupported graphics and control codes appear as a middle dot. Use the hex values for exact comparisons.
 
+The selected page shows its CRC32. Compare it with `reu_checksum` using the page start address and length 256. Home and End move to the edges of a page or bank row. Add Ctrl to move to the beginning or end of the image.
+
 Files stay in browser memory. Clearing a comparison or loading a new current image discards the old reference. There is no live browser connection in this version.
 
 ## MCP tools
@@ -114,7 +116,7 @@ From the checkout with the project's Python requirements installed, run
 
 ```sh
 PYTHONPATH=src python3 -m unittest discover -s tests -v
-node tests/inspector.test.cjs
+node --test tests/*.test.cjs
 python3 test_basic_workflow.py
 ```
 
@@ -124,6 +126,6 @@ The [interactive VICE test](../tests/readback.inc) drives the same mailbox as Py
 
 The helper performs the DMA operations. During a normal write the host checks the fetched bytes against the requested payload. During a temporary test the helper verifies restoration with hardware COMPARE before acknowledging. Python then reads the original interval and guards independently. A late acknowledgment after a disconnect confirms command completion only.
 
-The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the inspector model and script syntax. Visual checks are separate.
+The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the model and the actual UI handlers in a simulated DOM. Visual checks are separate.
 
 [Live browser inspection](https://github.com/azcoigreach/c64-ultimate-mcp/issues/11) remains a Phase 2 task.
