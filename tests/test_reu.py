@@ -231,6 +231,22 @@ class VerifiedDMA(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mismatch["mismatches"][0]["address"], "010000")
         self.assertEqual(self.fake.memory, original)
 
+    async def test_readback_rejects_false_compare_success(self):
+        # Simulate a bad FETCH response after successful staging and COMPARE.
+        async def get(path, **params):
+            response = await self.fake.get(path, **params)
+            if params.get("address") == "C100" and self.fake.box[7] == 1:
+                response["data"] = "aa00"
+            return response
+
+        args = dict(source="reader", address="00FFFF", data="aabb", confirm_write=True)
+        result = await reu.execute("reu_write", args, get, self.fake.put)
+        self.assertTrue(result["compare_passed"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["mismatches"], [
+            dict(address="010000", expected="BB", actual="00")
+        ])
+
     async def test_bad_write(self):
         self.fake.mode = "mismatch"
         r = await self.call("reu_write", data="A0", confirm_write=True)
