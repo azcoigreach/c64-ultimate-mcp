@@ -112,6 +112,9 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 .bank.allocated{box-shadow:inset 0 -3px #ac9dff}
 @media(max-width:610px){#switches,.pane{padding:9px}.bench button{padding:6px}#regionStatus{width:100%}#pattern{flex:1;min-width:10ch}}
 #transfer{flex-basis:100%;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
+#watchHistory{flex-basis:100%;list-style:none;max-height:190px;overflow:auto;margin:0;padding:0;font:12px/1.6 var(--mono);overflow-wrap:anywhere}
+#watchHistory li{padding:5px;border-top:1px solid var(--edge)}
+#watchPane input{max-width:10ch}
 </style>
 <main>
 <header>
@@ -137,6 +140,7 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
     <button id="showRegions" aria-controls="regionsPane">Regions</button>
     <button id="showBookmarks" aria-controls="bookmarksPane">Bookmarks</button>
     <button id="showExport" aria-controls="exportPane">Export</button>
+    <button id="showWatch" aria-controls="watchPane" hidden>Watch</button>
     <button id="showTrace" aria-controls="tracePane">DMA trace</button>
     <button id="showPreview" aria-controls="previewPane">Preview</button>
     <span class="spacer"></span><span id="regionStatus" class="muted" aria-live="polite"></span>
@@ -170,6 +174,17 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
     <button type="button" id="fromHere">From cursor</button><button type="button" id="wholePage">This page</button>
     <button id="export" class="primary">Save .bin</button><span id="exportInfo" class="muted" role="status"></span>
   </form>
+  <div id="watchPane" class="tools pane" hidden>
+    <label>Start $ <input id="watchAddress" size="7" maxlength="8"></label>
+    <label>Bytes <input id="watchLength" size="3" value="16" inputmode="numeric"></label>
+    <label>Interval ms <input id="watchRate" size="5" value="2000" inputmode="numeric"></label>
+    <label>Samples <input id="watchLimit" size="4" value="60" inputmode="numeric"></label>
+    <button id="watchStart" class="primary">Start watch</button>
+    <button id="watchPause" disabled>Pause</button><button id="watchStop" disabled>Stop</button>
+    <span id="watchStatus" role="status">Idle</span>
+    <span class="muted">Last 12 samples · separate from the page capture · closing this panel stops the watch</span>
+    <ol id="watchHistory" aria-label="REU watch history, newest first"></ol>
+  </div>
   <div id="tracePane" class="tools pane" hidden>
     <button id="openTrace">Open trace JSON</button><input id="traceFile" type="file" accept=".json" hidden>
     <button id="getTrace" hidden>Read MCP log</button><button id="saveTrace" disabled>Export JSON</button>
@@ -219,7 +234,7 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 </div>
 <section class="panel" id="detail" aria-label="Selected byte" aria-live="polite"></section>
 <footer>
-<span id="build">Build 0.3.26</span>
+<span id="build">Build 0.3.27</span>
 <span>Read-only · Local files stay on this device · Arrows move between bytes · Page Up / Down moves 256 bytes</span>
 <button id="sample">Reset to sample</button></footer>
 </main>
@@ -377,6 +392,12 @@ function stopRead(){
   clearTimeout(expiry);expiry=null;capturedPage=-1;
 }
 function modeControls(){
+  $('showWatch').hidden=!live;
+  if(!live){
+    if(watching)stopWatch();
+    if(!$('watchPane').hidden)showTool('Search');
+    $('watchHistory').replaceChildren();
+  }
   $('connection').hidden=$('liveLegend').hidden=!live;
   $('density').hidden=live;
   $('connect').hidden=live||!readerAvailable;
@@ -581,8 +602,10 @@ function moveKey(e,index,bank=false){
   go(b*BANK);$('b'+b).focus();
 }
 let regions=[],matches=[],hit=-1,total=0,bookmarks=[],mapEpoch=0;
-const panes=['Search','Regions','Bookmarks','Export','Trace','Preview'];
+const panes=['Search','Regions','Bookmarks','Export','Watch','Trace','Preview'];
 function showTool(name){
+  if(name!=='Watch'&&watching)stopWatch();
+  if(name==='Watch')$('watchAddress').value=hex(pos,6);
   for(const tool of panes){
     const button=$('show'+tool),panel=$(tool.toLowerCase()+'Pane');
     panel.hidden=tool!==name;
@@ -880,6 +903,104 @@ $('saveTrace').onclick=()=>{
   link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
 };
 
+// Watch samples are timestamped history, separate from the page capture.
+let watching=null;
+async function watchRequest(action,token){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),100000);
+  try{
+    const reply=await fetch('/api/watch/'+action+'/'+token,{method:'POST',cache:'no-store',
+      signal:controller.signal,headers:{'X-REU-Inspector':'1'},keepalive:action==='stop'});
+    if(!reply.ok)throw Error('Watch unavailable or expired · check REU2');
+    return await reply.json();
+  }finally{clearTimeout(timer)}
+}
+function watchControls(){
+  for(const id of ['watchStart','watchAddress','watchLength','watchRate','watchLimit'])
+    $(id).disabled=!!watching;
+  $('watchPause').disabled=!watching?.id||watching.pending;
+  $('watchPause').textContent=watching?.paused?'Resume':'Pause';
+  $('watchStop').disabled=!watching;
+}
+function stopWatch(reason='Stopped'){
+  const old=watching;
+  watching=null;watchControls();
+  $('watchStatus').textContent=reason;
+  if(old?.id)return watchRequest('stop',old.id).catch(()=>{});
+}
+function displaySample(w,s){
+  if(s.id!==w.id||s.source!=='reader'||s.sequence!==w.sequence+1||
+     s.address!==w.address||s.length!==w.length||!validSize(s.capacity_bytes)||
+     parseInt(w.address,16)+s.length>s.capacity_bytes||
+     typeof s.data!=='string'||s.data.length!==s.length*2||!/^[0-9a-f]+$/i.test(s.data)||
+     !Number.isFinite(Date.parse(s.timestamp))||!Array.isArray(s.changes)||
+     !Number.isSafeInteger(s.missed)||s.missed<0||typeof s.gap!=='boolean'||
+     !['active','stopped'].includes(s.state))throw Error('Invalid watch sample');
+  const bytes=Uint8Array.from(s.data.match(/../g),x=>parseInt(x,16));
+  if(crc32(bytes)!==s.crc32)throw Error('Watch checksum mismatch');
+  w.sequence=s.sequence;
+  const row=el('li','#'+s.sequence+' · '+s.timestamp+' · CRC32 '+s.crc32+
+    (s.gap?' · GAP ('+s.missed+' missed)':'')+' · '+
+    (s.baseline?'Baseline':s.changes.length+' changed')+
+    s.changes.slice(0,16).map(c=>' · $'+c.address+' '+c.before+'→'+c.after).join('')+
+    (s.changes.length>16?' · first 16 shown':''),s.gap?'warn':'');
+  w.rows.unshift(row);w.rows.length=Math.min(12,w.rows.length);
+  $('watchHistory').replaceChildren(...w.rows);
+  $('watchStatus').textContent='Watching $'+w.address+' · '+w.length+' bytes · #'+s.sequence;
+}
+async function pump(w){
+  try{
+    while(watching===w&&!w.paused){
+      const sample=await watchRequest('next',w.id);
+      if(watching!==w||sample.state==='paused')return;
+      displaySample(w,sample);
+      if(sample.state==='stopped'){
+        watching=null;watchControls();$('watchStatus').textContent='Sample limit reached';return;
+      }
+    }
+  }catch(error){if(watching===w)stopWatch('Stopped · gap · '+error.message)}
+}
+$('watchStart').onclick=async()=>{
+  if(!live||watching)return;
+  const w={sequence:0,rows:[],pending:true};
+  watching=w;watchControls();
+  $('watchHistory').replaceChildren();
+  $('watchStatus').textContent='Starting…';
+  try{
+    w.address=hex(parseAddress($('watchAddress').value,data.length),6);
+    w.length=Number($('watchLength').value);
+    const rate=Number($('watchRate').value),limit=Number($('watchLimit').value);
+    if(![w.length,rate,limit].every(Number.isInteger)||w.length<1||w.length>256||
+       rate<500||rate>60000||limit<1||limit>1000||parseInt(w.address,16)+w.length>data.length)
+      throw Error('Use 1–256 bytes in range, 500–60000 ms and 1–1000 samples');
+    const result=await watchRequest('start',[w.address,w.length,rate,limit].join('-'));
+    if(!/^[a-f0-9]{32}$/.test(result.id))throw Error('Invalid watch ID');
+    w.id=result.id;
+    if(watching!==w)return watchRequest('stop',w.id).catch(()=>{});
+    w.pending=false;watchControls();
+    w.poll=pump(w);
+  }catch(error){if(watching===w)stopWatch(error.message)}
+};
+$('watchPause').onclick=async()=>{
+  const w=watching;
+  if(!w?.id||w.pending)return;
+  w.pending=true;watchControls();
+  try{
+    if(!w.paused){
+      w.paused=true;
+      await watchRequest('pause',w.id);
+      await w.poll;
+      if(watching===w)$('watchStatus').textContent='Paused · next sample will report a gap';
+    }else{
+      await watchRequest('resume',w.id);
+      if(watching!==w)return;
+      w.paused=false;w.poll=pump(w);
+      $('watchStatus').textContent='Resuming…';
+    }
+  }catch(error){if(watching===w)stopWatch('Stopped · gap · '+error.message)}
+  finally{w.pending=false;watchControls()}
+};
+$('watchStop').onclick=()=>stopWatch();
+
 let fileLoad=0;
 function loadSample(){
   fileLoad++;
@@ -917,7 +1038,10 @@ $('cancelRead').onclick=()=>{
   stopRead();emptyPage('Cancelled · refresh to retry');
   $('cancelRead').disabled=true;$('refresh').disabled=false;
 };
-document.onvisibilitychange=()=>{if(Date.now()>=staleAt)expirePage()};
+document.onvisibilitychange=()=>{
+  if(Date.now()>=staleAt)expirePage();
+  if(document.hidden&&watching)stopWatch('Stopped · viewer hidden');
+};
 $('clear').onclick=()=>{fileLoad++;const keep=pos;install(data,null,sourceName,'',sample);go(keep)};
 $('dump').onkeydown=e=>moveKey(e,pos);
 $('encoding').onchange=()=>go(pos);

@@ -65,6 +65,22 @@ def application(port, get, put):
         if (request.headers.get("origin") != origin or
                 request.headers.get("x-reu-inspector") != "1"):
             return Response(status_code=403)
+        if "action" in request.path_params:
+            action, token = request.path_params["action"], request.path_params["token"]
+            if action == "start" and re.fullmatch(r"[0-9a-fA-F]{1,6}-[0-9]{1,3}-[0-9]{1,5}-[0-9]{1,4}", token):
+                address, size, interval, count = token.split("-")
+                args = dict(action=action, address=address, length=int(size),
+                            interval_ms=int(interval), max_samples=int(count))
+            elif action in ("next", "pause", "resume", "stop", "status") and re.fullmatch(r"[0-9a-f]{32}", token):
+                args = dict(action=action, id=token)
+            else:
+                return Response(status_code=400)
+            try:
+                return await cancellable(request, reu.watch_control(args, get, put, "viewer"))
+            except ValueError:
+                return JSONResponse({"error": "Invalid range, expired or unavailable watch"}, status_code=400)
+            except (RuntimeError, OSError, asyncio.TimeoutError):
+                return JSONResponse({"error": "Watch unavailable. Check REU2 and start again."}, status_code=503)
         if request.url.path == "/api/trace":
             return JSONResponse(reu.MACHINE.history.export())
         address = request.path_params["address"]
@@ -78,6 +94,7 @@ def application(port, get, put):
                                 status_code=503)
 
     routes = Starlette(routes=[Route("/", index), Route("/api/trace", page, methods=["POST"]),
+                               Route("/api/watch/{action}/{token}", page, methods=["POST"]),
                                Route("/api/page/{address}", page, methods=["POST"])])
 
     async def app(scope, receive, send):

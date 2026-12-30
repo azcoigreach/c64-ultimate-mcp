@@ -11,6 +11,7 @@ from mcp.types import Tool
 
 import reu_regions
 import dma_trace
+import reu_watch
 import reu_snapshots
 
 CATEGORY = "C64 and Cartridge Settings"
@@ -119,6 +120,7 @@ class MachineSession:
     """The hardware can outlive its caller. Access pending only under lock."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     pending: PendingCommand | None = None
+    watches: reu_watch.Watches = field(default_factory=reu_watch.Watches)
     history: dma_trace.History = field(default_factory=dma_trace.History)
 
     def require_ready(self):
@@ -342,6 +344,7 @@ def definitions():
             "type": "object", "properties": props, "required": [k for k in props if k != "image"],
             "additionalProperties": False}))
     tools.extend(reu_snapshots.definitions(MAX_SIZE, MAX_READ))
+    tools.append(reu_watch.definition())
     tools.append(dma_trace.definition())
     return tools + reu_regions.definitions(SIZES.values(), MAX_READ)
 
@@ -404,7 +407,23 @@ async def capture(name, args, get, put):
                                    SIZES.values(), live)
 
 
-async def execute(name, args, get, put):
+async def watch_control(args, get, put, owner="mcp"):
+    if args["action"] == "start":
+        if os.getenv("C64_REU_READER") != "1":
+            raise ValueError("Dedicated reader disabled")
+        offset = span(args["address"], args["length"], limit=reu_watch.MAX_LENGTH)
+        return MACHINE.watches.start(args, owner, offset)
+
+    async def read(watch):
+        params = dict(source="reader", address=f"{watch.start:06X}", length=watch.length)
+        return await execute("reu_read", params, get, put, subscription=watch)
+
+    return await MACHINE.watches.control(args, owner, read)
+
+
+async def execute(name, args, get, put, *, subscription=None):
+    if name == "reu_watch":
+        return await watch_control(args, get, put)
     if name in ("reu_snapshot", "reu_dump"):
         return await capture(name, args, get, put)
     if name == "reu_diff":
@@ -464,7 +483,11 @@ async def execute(name, args, get, put):
             raise ValueError("Dedicated reader disabled. See the REU guide before opting in.")
         async with MACHINE.lock:
             MACHINE.require_ready()
+            if subscription and subscription.state != "active":
+                return None
             config = await hardware()
+            if subscription and subscription.state != "active":
+                return None
             if not config["enabled"]:
                 raise ValueError("REU is disabled or in GeoRAM mode")
             span(address, length, config["capacity_bytes"])

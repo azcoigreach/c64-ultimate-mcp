@@ -44,7 +44,7 @@ load_dotenv(os.path.abspath(_env_path), override=False)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c64-ultimate-mcp")
 
-__version__ = "0.3.26"
+__version__ = "0.3.27"
 app = Server("c64-ultimate-mcp", version=__version__)
 
 # Configuration - can be overridden via environment variables
@@ -1153,7 +1153,10 @@ async def main():
     with reader_owner():
         async with (serve(api_get, api_put),
                     mcp.server.stdio.stdio_server() as (read_stream, write_stream)):
-            await app.run(read_stream, write_stream, app.create_initialization_options())
+            try:
+                await app.run(read_stream, write_stream, app.create_initialization_options())
+            finally:
+                reu.MACHINE.watches.close()
 
 
 def cli():

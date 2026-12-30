@@ -152,3 +152,11 @@ class Inspector(unittest.IsolatedAsyncioTestCase):
                     response = await client.post("/api/page/010000", headers={**HEADERS, "Origin": origin})
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.json()["data"], self.fake.memory[65536:65792].hex())
+                    headers = {**HEADERS, "Origin": origin}
+                    start = await client.post("/api/watch/start/00FFFF-2-500-1", headers=headers)
+                    watch = start.json()["id"]
+                    sample = (await client.post("/api/watch/next/"+watch, headers=headers)).json()
+                    self.assertEqual((sample["state"], sample["data"]), ("stopped", "ff01"))
+                    trace = (await client.post("/api/trace", headers=headers)).json()
+                    self.assertEqual(trace["events"][-1]["address"], "00FFFF")
+                    self.assertFalse(reu.MACHINE.watches.active)
