@@ -6,6 +6,7 @@ Completed milestone IDs: 1
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.2.23 | [#23](https://github.com/azcoigreach/c64-ultimate-mcp/pull/23) | Region metadata, hex and ASCII search, bookmarks, raw export and sprite previews |
 | 0.2.22 | [#22](https://github.com/azcoigreach/c64-ultimate-mcp/pull/22) | Optional loopback inspector, shared device ownership and capture freshness |
 | 0.2.21 | [#21](https://github.com/azcoigreach/c64-ultimate-mcp/pull/21) | Saved-image navigation, CRC32 and comparison tests |
 | 0.2.20 | [#20](https://github.com/azcoigreach/c64-ultimate-mcp/pull/20) | [Phase 1](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/1) completed. Added interactive DMA readback and interrupt checks in VICE and a host verification regression test. |
