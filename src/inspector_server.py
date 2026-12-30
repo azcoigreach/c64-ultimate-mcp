@@ -99,25 +99,24 @@ class InspectorServer(uvicorn.Server):
         return nullcontext()
 
 
+# Fixed across accounts, device aliases and viewer ports. No listener or data.
+READER_LOCK = ("127.0.0.1", 46464)
+
+
 @contextmanager
 def reader_owner():
-    """One opted-in reader per OS account. Kernel releases the lock on exit."""
+    """Reserve a single REU2 reader in this host's network namespace."""
     if os.getenv("C64_REU_READER") != "1":
         yield
         return
-    directory = Path.home() / ".c64-ultimate-mcp"
-    directory.mkdir(mode=0o700, exist_ok=True)
-    with (directory / "reader.lock").open("a+b") as handle:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as owner:
+        # Never set SO_REUSEADDR or SO_REUSEPORT on the ownership socket.
+        if os.name == "nt":
+            owner.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
-            if os.name == "nt":
-                import msvcrt
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            owner.bind(READER_LOCK)
         except OSError as error:
-            raise RuntimeError("Cannot claim REU2. Check for another reader process.") from error
+            raise RuntimeError("Cannot claim REU2. Another process owns 127.0.0.1:46464.") from error
         yield
 
 
@@ -132,6 +131,8 @@ async def serve(get, put):
     if not re.fullmatch(r"[0-9]{1,5}", value) or not 1024 <= int(value) <= 65535:
         raise ValueError("C64_INSPECTOR_PORT must be 1024–65535")
     port = int(value)
+    if port == READER_LOCK[1]:
+        raise ValueError("Port 46464 is reserved for REU ownership")
     config = uvicorn.Config(application(port, get, put), host="127.0.0.1", port=port,
                             log_config=None, access_log=False, proxy_headers=False,
                             ws="none", lifespan="off", limit_concurrency=8,

@@ -77,21 +77,45 @@ class Inspector(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertEqual(self.fake.writes, [])
 
-    def test_single_owner_and_reacquire(self):
-        import tempfile
-        from pathlib import Path
-        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)):
+    def test_single_owner_across_accounts_and_ports(self):
+        # Exercise the binding contract even where real sockets are disabled.
+        bound = set()
+
+        class ExclusiveSocket:
+            def __enter__(self):
+                self.address = None
+                return self
+
+            def setsockopt(self, level, option, value):
+                import socket
+                if option != getattr(socket, "SO_EXCLUSIVEADDRUSE", None):
+                    raise AssertionError("The ownership port must never enable reuse")
+
+            def bind(self, address):
+                if address in bound:
+                    raise OSError("in use")
+                bound.add(address)
+                self.address = address
+
+            def __exit__(self, *args):
+                if self.address:
+                    bound.remove(self.address)
+
+        with patch.object(inspector_server.socket, "socket", side_effect=lambda *_: ExclusiveSocket()):
+            with patch.dict(os.environ, HOME="/alice", C64_INSPECTOR_PORT="6464"), inspector_server.reader_owner():
+                self.assertEqual(bound, {("127.0.0.1", 46464)})
+                with patch.dict(os.environ, HOME="/bob", C64_INSPECTOR_PORT="7777"):
+                    with self.assertRaises(RuntimeError), inspector_server.reader_owner():
+                        self.fail("Second reader acquired the device")
             with inspector_server.reader_owner():
-                with self.assertRaises(RuntimeError), inspector_server.reader_owner():
-                    self.fail("Second reader acquired the device")
-            with inspector_server.reader_owner():
-                pass
+                self.assertEqual(len(bound), 1)
+            self.assertFalse(bound)
 
     async def test_listener_is_disabled_by_default(self):
         with patch.dict(os.environ, {"C64_INSPECTOR_PORT": ""}):
             async with inspector_server.serve(None, None):
                 pass
-        for value in ("80", "0", "0.0.0.0:6464", "65536"):
+        for value in ("80", "0", "0.0.0.0:6464", "65536", "46464"):
             with patch.dict(os.environ, {"C64_INSPECTOR_PORT": value}):
                 with self.assertRaises(ValueError):
                     async with inspector_server.serve(None, None):
@@ -103,3 +127,21 @@ class Inspector(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply.status_code, 503)
         self.assertEqual(self.fake.writes, [])
         self.assertIsNotNone(reu.MACHINE.pending)
+
+    async def test_real_loopback_and_second_reader(self):
+        import socket
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+        except PermissionError:
+            self.skipTest("Local sockets are disabled in this execution environment")
+        origin = f"http://127.0.0.1:{port}"
+        with patch.dict(os.environ, C64_INSPECTOR_PORT=str(port)), inspector_server.reader_owner():
+            with self.assertRaises(RuntimeError), inspector_server.reader_owner():
+                self.fail("Second owner acquired the same port")
+            async with inspector_server.serve(self.fake.get, self.fake.put):
+                async with httpx.AsyncClient(base_url=origin, trust_env=False) as client:
+                    response = await client.post("/api/page/010000", headers={**HEADERS, "Origin": origin})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json()["data"], self.fake.memory[65536:65792].hex())

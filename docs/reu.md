@@ -24,7 +24,7 @@ The browser connects to the running MCP. It never loads a PRG, takes a full imag
 
 The optional listener binds to IPv4 loopback only (ports 1024–65535). A same-origin POST to `/api/page/00FF00` with `X-REU-Inspector: 1` reads one aligned page. The endpoint accepts no file path, target host, arbitrary length or write command. Responses include source, capacity, capture time, connection status, bytes and CRC32. Use a trusted machine. Local processes can send HTTP requests. Never forward this port.
 
-Browser and stdio calls share one event loop, device lock and recovery state. Only one opted-in MCP reader may run per OS account, enforced through a lock in `~/.c64-ultimate-mcp`. Other accounts, direct REST calls, older servers and other computers remain outside this lock.
+Browser and stdio calls share one event loop, device lock and recovery state. One opted-in MCP process reserves TCP `127.0.0.1:46464` without listening. This fixed port coordinates accounts and device aliases in the same network namespace, even when they choose different viewer ports. A port conflict prevents startup. The OS releases the reservation on process exit. Use a single computer and network namespace for the device. Independent computers, isolated containers, direct REST calls and older clients cannot participate in this lock.
 
 ## MCP tools
 
