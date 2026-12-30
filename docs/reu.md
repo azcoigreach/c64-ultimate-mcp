@@ -13,6 +13,32 @@ The selected page shows its CRC32. Compare it with `reu_checksum` using the page
 
 Files stay in browser memory. Clearing a comparison or loading a new current image discards the old reference. The standalone file cannot contact the C64U. For hardware use the [optional local viewer](#live-viewer).
 
+## Regions, search and previews
+
+Try the sample first. Search for the ASCII text `STATION`, then use **Regions** to visit **Antenna sprites**. Choose **Preview** to see the first sprite and press the right frame arrow for the second. The sample also marks a reserved area near the top of bank FF.
+
+- **Regions** imports a local JSON map matching the image capacity. The [example map](../examples/episode-map.json) describes the synthetic sample. Addresses have one to six hex digits without a prefix. Lengths are decimal bytes. A region can cross banks. Up to 256 nonoverlapping regions are supported. Each name must be unique ignoring case and contain 1–64 printable ASCII characters without surrounding spaces. States are `allocated`, `reserved`, `free` and `unknown`. Gaps stay unknown even if every byte is zero. This metadata never authorizes a hardware write.
+- **Search** scans contiguous hex byte pairs (optional spaces in the UI) or case-sensitive printable ASCII, 1–256 bytes. Restrict the search to a named region or scan the image. Overlaps count. The first 128 matches are navigable and the total includes every match.
+- **Bookmarks** stores labels and addresses in local browser storage, grouped by source type, image name and capacity. Same-name images of equal size share bookmarks. Saving an existing label moves it. Use **Remove** to delete it. Browsers that block storage cannot retain bookmarks after leaving the image.
+- **Export** saves raw bytes from a hex start address and decimal length. No PRG header is added. Select the current page or start at the cursor. Compare the displayed CRC32 with `reu_checksum` for ranges up to 4096 bytes.
+- **Preview** interprets data at the cursor as a monochrome 24 × 21 sprite (63 bytes with a 64-byte frame step) or an 8 × 8 character (8 bytes). Both use the most significant bit first. Pick ink and paper colors. A frame that does not fit is hidden.
+
+The selection shows its allocation and comparison state in text. **Verified against reference** applies only to that byte in the chosen images. In hardware mode, search, preview and export use only the unexpired captured page. A named region search uses the intersection with that page. Use an image for a larger search.
+
+### MCP examples
+
+Supply the [map JSON](../examples/episode-map.json) as arguments to `reu_memory_map`. Optionally include `"address":"010000"` to identify the selected region. The result lists regions in address order and byte totals by state.
+
+Use `reu_search` with an address and length or a single region object from the map. The MCP accepts contiguous hex pairs without spaces or printable ASCII text. It supports a full image or up to 4096 bytes through the dedicated reader.
+
+```json
+{"source":"image","image":"/tmp/episode.reu","region":{"name":"Sector header","address":"00FFF0","length":48,"state":"allocated"},"format":"text","query":"STATION"}
+```
+
+```json
+{"source":"reader","address":"00FFF0","length":64,"format":"hex","query":"53544154494F4E"}
+```
+
 ## Live viewer
 
 The browser connects to the running MCP. It never loads a PRG, takes a full image or writes REU data. As with any REU2 read, the helper uses C64 scratch RAM and controller registers. Use a dedicated session. Save work first and follow the [helper instructions](#interactive-helper).

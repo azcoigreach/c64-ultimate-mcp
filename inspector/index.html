@@ -91,6 +91,26 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 @media(max-width:1100px) and (min-width:820px){.layout>section:first-child{display:grid;grid-template-columns:380px 1fr;align-items:center}.layout>section:first-child .head{grid-column:1/-1}#map{grid-row:2/4;width:100%}.legend{padding-top:16px}}
 @media(max-width:1100px){.layout{grid-template-columns:1fr}.source{grid-template-columns:1fr 1fr}#detail{grid-template-columns:repeat(4,1fr)}#map{max-width:420px}}
 @media(max-width:610px){.source{grid-template-columns:1fr}.spacer{display:none}#detail{grid-template-columns:repeat(2,1fr)}header .tools{width:100%}.head,.source{padding:12px}#dump{position:relative;padding:10px}}
+.bench{margin-top:14px}
+.bench button,.bench input,.bench select{font-size:13px;padding:6px 10px;max-width:100%}
+.bench select{max-width:min(40ch,100%)}
+#switches{padding:9px 14px;gap:5px}
+#switches button{background:transparent;color:#bdcae0;border-color:transparent;font-weight:550}
+#switches button:hover{background:#26354a}
+#switches [aria-expanded=true]{background:#244044;color:var(--mint);border-color:#376268}
+#regionStatus{font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+.pane{border-top:1px solid var(--edge);padding:12px 18px;background:#101928}
+#pattern,#markName{width:24ch;text-transform:none}
+#start,#size{width:12ch}
+#pixels{width:auto;height:105px;image-rendering:pixelated;outline:1px solid var(--edge)}
+#previewPane{gap:20px}
+#previewPane label{font-size:12px;color:var(--muted)}
+#previewPane input{vertical-align:middle;width:44px;height:31px;padding:2px}
+#previewInfo{margin-top:9px}
+#hits,#exportInfo,#saved,#totals{font:12px var(--mono);overflow-wrap:anywhere}
+.bank.reserved{box-shadow:inset 0 -3px #febc60}
+.bank.allocated{box-shadow:inset 0 -3px #ac9dff}
+@media(max-width:610px){#switches,.pane{padding:9px}.bench button{padding:6px}#regionStatus{width:100%}#pattern{flex:1;min-width:10ch}}
 </style>
 <main>
 <header>
@@ -109,6 +129,61 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
   <div><span class="key">Reference</span><b id="baseline"></b></div>
   <div aria-live="polite"><span class="key">Differences</span><b id="diffs"></b></div>
   <div class="tools"><button id="prev">↑ Previous</button><button id="next">↓ Next</button><button id="clear" aria-label="Remove comparison">Clear</button></div>
+</section>
+<section class="panel bench" aria-label="Memory tools">
+  <div class="tools" id="switches">
+    <button id="showSearch" aria-controls="searchPane">Search</button>
+    <button id="showRegions" aria-controls="regionsPane">Regions</button>
+    <button id="showBookmarks" aria-controls="bookmarksPane">Bookmarks</button>
+    <button id="showExport" aria-controls="exportPane">Export</button>
+    <button id="showPreview" aria-controls="previewPane">Preview</button>
+    <span class="spacer"></span><span id="regionStatus" class="muted" aria-live="polite"></span>
+  </div>
+  <form id="searchPane" class="tools pane">
+    <select id="findType" aria-label="Search format"><option value="hex">Hex</option><option value="text">Text · ASCII</option></select>
+    <input id="pattern" placeholder="53 54 41 54" aria-label="Search pattern" maxlength="768" autocomplete="off" spellcheck="false">
+    <select id="scope" aria-label="Search within"></select>
+    <button class="primary" id="find">Find</button>
+    <button type="button" id="lastHit" aria-label="Previous match">↑</button>
+    <button type="button" id="nextHit" aria-label="Next match">↓</button>
+    <span class="muted" role="status" id="hits"></span>
+  </form>
+  <div id="regionsPane" class="tools pane" hidden>
+    <button id="openMap">Open map JSON</button><input type="file" id="mapFile" accept=".json" hidden>
+    <select id="regionJump" aria-label="Named region"></select>
+    <button id="visitRegion">Go to region</button><button id="clearMap">Clear map</button>
+    <span id="totals" class="muted"></span>
+    <span class="muted">Bank edge marks · purple allocated · amber reserved</span>
+  </div>
+  <form id="bookmarksPane" class="tools pane" hidden>
+    <input id="markName" placeholder="Bookmark label" aria-label="Bookmark label" maxlength="48">
+    <button class="primary" id="mark">Save here</button>
+    <select id="marks" aria-label="Saved bookmarks"></select>
+    <button id="visit" type="button">Go</button><button id="forget" type="button">Remove</button>
+    <span id="saved" class="muted" role="status"></span>
+  </form>
+  <form id="exportPane" class="tools pane" hidden>
+    <label for="start">Start $</label><input id="start" maxlength="8">
+    <label for="size">Bytes</label><input id="size" inputmode="numeric" maxlength="8" value="256">
+    <button type="button" id="fromHere">From cursor</button><button type="button" id="wholePage">This page</button>
+    <button id="export" class="primary">Save .bin</button><span id="exportInfo" class="muted" role="status"></span>
+  </form>
+  <div id="previewPane" class="tools pane" hidden>
+    <canvas id="pixels" width="24" height="21" role="img" aria-label="Monochrome sprite or character"></canvas>
+    <div>
+      <div class="tools">
+        <select id="format" aria-label="Preview format">
+          <option value="sprite">Hi-res sprite · 24 × 21</option>
+          <option value="char">Character · 8 × 8</option>
+        </select>
+        <label>Ink <input type="color" id="ink" value="#78e3cb"></label>
+        <label>Paper <input type="color" id="paper" value="#0b111d"></label>
+        <button id="prevFrame" aria-label="Previous frame">←</button>
+        <button id="nextFrame" aria-label="Next frame">→</button>
+      </div>
+      <p id="previewInfo" class="muted"></p>
+    </div>
+  </div>
 </section>
 <p role="alert" id="message"></p>
 <div class="layout">
@@ -199,6 +274,18 @@ function demo(){
     for(let i=0;i<count;i++)ref[bank*BANK+i]=(i*29+(i>>5)*7+bank*11)&255;
   }
   ref.set(new TextEncoder().encode('STATION 64 / EPISODE 01 / SECTOR MAP / WEST ARRAY'),0xfff0);
+  // Two original 24×21 hi-res antenna frames at the start of bank 03.
+  const antenna=[
+    0x000000,0x008008,0x000100,0x000380,0x100100,0x002000,0x003100,
+    0x002800,0x082400,0x040200,0x060100,0x070080,0x038040,0x01C060,
+    0x00FFC0,0x007F80,0x001C00,0x003600,0x006300,0x00FF80,0x000000
+  ];
+  for(let frame=0;frame<2;frame++){
+    antenna.forEach((row,y)=>{
+      if(frame&&y<7)row|=[0x0000F8,0x000004,0x000072,0x00000A,0x00002A,0,0][y];
+      ref.set([row>>16,row>>8,row],0x30000+frame*64+y*3);
+    });
+  }
   const data=ref.slice();
   for(const i of [0xfffe,0x10000,0x10007,0x20088,0x800820,MAX-1])data[i]^=0xff;
   return {data,ref};
@@ -211,6 +298,56 @@ function validatePage(reply,page){
   const bytes=Uint8Array.from(reply.data.match(/../g),pair=>parseInt(pair,16));
   if(crc32(bytes)!==reply.crc32)throw Error('Checksum mismatch');
   return bytes;
+}
+function readRegions(map,capacity){
+  if(map?.capacity_bytes!==capacity||!Array.isArray(map.regions)||map.regions.length>256)
+    throw Error('Map must match the current capacity and contain up to 256 regions.');
+  const names=new Set();
+  const entries=map.regions.map(item=>{
+    const {name,address,length,state}=item||{};
+    if(Object.keys(item||{}).sort().join()!=='address,length,name,state'||
+       typeof name!=='string'||!/^[ -~]{1,64}$/.test(name)||name.trim()!==name||names.has(name.toLowerCase())||
+       !['allocated','reserved','free','unknown'].includes(state)||
+       typeof address!=='string'||!/^[0-9a-fA-F]{1,6}$/.test(address)||
+       !Number.isInteger(length)||length<=0||parseInt(address,16)+length>capacity)
+      throw Error('Check region names, states, addresses and byte lengths.');
+    names.add(name.toLowerCase());
+    const start=parseInt(address,16);
+    return {name,state,start,end:start+length};
+  }).sort((a,b)=>a.start-b.start);
+  for(let i=1;i<entries.length;i++){
+    if(entries[i].start<entries[i-1].end)throw Error('Regions must not overlap.');
+  }
+  return entries;
+}
+function needle(type,text){
+  if(type==='text'&&/^[ -~]{1,256}$/.test(text))return new TextEncoder().encode(text);
+  if(type==='hex'&&/^(?:[a-fA-F0-9]{2}\s*){1,256}$/.test(text.trim()))
+    return Uint8Array.from(text.match(/[a-fA-F0-9]{2}/g),x=>parseInt(x,16));
+  throw Error('Use 1–256 hex byte pairs or printable ASCII characters.');
+}
+function searchBytes(data,pattern,start,end){
+  const hits=[],prefix=new Uint16Array(pattern.length);
+  let count=0;
+  for(let i=1,j=0;i<pattern.length;i++){
+    while(j&&pattern[i]!==pattern[j])j=prefix[j-1];
+    if(pattern[i]===pattern[j])j++;
+    prefix[i]=j;
+  }
+  for(let i=start,j=0;i<end;i++){
+    while(j&&data[i]!==pattern[j])j=prefix[j-1];
+    if(data[i]===pattern[j])j++;
+    if(j===pattern.length){
+      if(++count<=128)hits.push(i-j+1);
+      j=prefix[j-1];
+    }
+  }
+  return {hits,count};
+}
+function pixelsFor(bytes){
+  const pixels=[];
+  for(const b of bytes)for(let bit=7;bit>=0;bit--)pixels.push((b>>bit)&1);
+  return pixels;
 }
 const $=id=>document.getElementById(id);
 let data,ref,stats,pos=0,sourceName,refName,sample,generation=0;
@@ -235,6 +372,8 @@ function modeControls(){
 }
 function install(bytes,reference,name,base,isSample){
   const info=analyze(bytes,reference);
+  const sameSource=bytes===data;
+  mapEpoch++;
   stopRead();live=false;modeControls();
   data=bytes;ref=reference;stats=info;sourceName=name;refName=base;sample=isSample;
   $('mode').textContent=sample?'Sample data':'Local file';
@@ -247,6 +386,13 @@ function install(bytes,reference,name,base,isSample){
   $('clear').disabled=!ref;
   renderMap();
   go(stats.first<0?0:stats.first);
+  const example=[
+    {name:'Sector header',address:'00FFF0',length:48,state:'allocated'},
+    {name:'Antenna sprites',address:'030000',length:128,state:'allocated'},
+    {name:'Diagnostics',address:'FFFFE0',length:32,state:'reserved'}
+  ];
+  setRegions(sameSource?regions:isSample?readRegions({capacity_bytes:data.length,regions:example},data.length):[]);
+  if(!sameSource){loadMarks();selectPage();$('markName').value=''}
 }
 function renderMap(){
   $('capacity').textContent=stats.banks.length+' banks · '+(data.length<1048576?data.length/1024+' KiB':data.length/1048576+' MiB');
@@ -275,6 +421,8 @@ function emptyPage(status){
   $('dump').removeAttribute('aria-activedescendant');
   $('detail').replaceChildren(el('span','No current bytes','muted'));
   $('banknote').textContent='Bank $'+hex(pos>>16)+' · Unknown';
+  clearHits();updateStatus();
+  $('exportInfo').textContent='';
   $('pageCrc').textContent='';$('position').textContent='No capture';
 }
 function liveCapacity(size){
@@ -282,9 +430,10 @@ function liveCapacity(size){
   data=new Uint8Array(size);
   stats={banks:Array.from({length:size/BANK},()=>({}))};
   renderMap();
+  mapEpoch++;setRegions([]);loadMarks();
 }
 function connectReader(){
-  fileLoad++;live=true;ref=null;sample=false;sourceName='C64U';refName='';
+  stopRead();fileLoad++;live=true;ref=null;sample=false;sourceName='C64U';refName='';
   modeControls();
   $('mode').textContent='Hardware';
   $('filename').textContent=$('filename').title='C64U · REU2';
@@ -293,7 +442,7 @@ function connectReader(){
   $('next').disabled=$('prev').disabled=$('clear').disabled=true;
   liveCapacity(MAX);
   $('capacity').textContent='Capacity unknown';
-  pos=0;
+  pos=0;selectPage();
   return readPage();
 }
 async function readPage(){
@@ -351,6 +500,7 @@ function go(value){
   if(live && request?.page===page && capturedPage<0)return;
   if(live && page!==capturedPage)return readPage();
   if(live && Date.now()>=staleAt)return expirePage();
+  updateStatus();
   $('dump').className='';
   $('banknote').textContent=live?'Bank $'+hex(bank)+' · 256 bytes captured': 'Bank $'+hex(bank)+' · '+s.used.toLocaleString()+' nonzero bytes'+(ref?' · '+s.diff.toLocaleString()+' different':'');
   $('pageCrc').textContent='Page CRC32  '+crc32(data.subarray(page,page+PAGE));
@@ -418,6 +568,198 @@ function moveKey(e,index,bank=false){
   const b=Math.max(0,Math.min(stats.banks.length-1,index+step));
   go(b*BANK);$('b'+b).focus();
 }
+let regions=[],matches=[],hit=-1,total=0,bookmarks=[],mapEpoch=0;
+const panes=['Search','Regions','Bookmarks','Export','Preview'];
+function showTool(name){
+  for(const tool of panes){
+    const button=$('show'+tool),panel=$(tool.toLowerCase()+'Pane');
+    panel.hidden=tool!==name;
+    button.setAttribute('aria-expanded',String(!panel.hidden));
+  }
+  if(name==='Preview')preview();
+  if(name==='Export')selectPage();
+}
+for(const tool of panes){
+  $('show'+tool).onclick=()=>showTool($(tool.toLowerCase()+'Pane').hidden?tool:null);
+}
+function clearHits(){
+  matches=[];hit=-1;total=0;
+  $('nextHit').disabled=$('lastHit').disabled=true;
+  $('hits').textContent='';
+}
+function validWindow(start,end){
+  return start>=0&&end>start&&end<=data.length&&(!live||
+    (capturedPage>=0&&Date.now()<staleAt&&start>=capturedPage&&end<=capturedPage+PAGE));
+}
+function regionAt(index){return regions.find(r=>r.start<=index&&index<r.end)}
+function updateStatus(){
+  const region=regionAt(pos);
+  const state=!validWindow(pos,pos+1)?'Unknown':!ref?'Unverified':
+    data[pos]===ref[pos]?'Verified against reference':'Changed';
+  $('regionStatus').textContent=(region?region.name+' · '+region.state:'Allocation unknown')+' · '+state;
+  if(!$('previewPane').hidden)preview();
+}
+function option(text,value){
+  const node=el('option',text);
+  node.value=String(value);return node;
+}
+function setRegions(entries){
+  regions=entries;clearHits();
+  $('scope').replaceChildren(option(live?'Captured page':'Entire image',''));
+  $('scope').value='';
+  $('regionJump').replaceChildren();
+  let allocated=0,reserved=0,unknown=data.length;
+  for(const [i,r] of entries.entries()){
+    const title=r.name+' · '+addr(r.start)+' · '+r.state;
+    $('regionJump').append(option(title,i));
+    $('scope').append(option(r.name,i));
+    if(r.state==='allocated')allocated+=r.end-r.start;
+    if(r.state==='reserved')reserved+=r.end-r.start;
+    if(r.state!=='unknown')unknown-=r.end-r.start;
+  }
+  $('regionJump').value='0';
+  $('visitRegion').disabled=$('clearMap').disabled=$('regionJump').disabled=!entries.length;
+  $('totals').textContent=entries.length?
+    allocated.toLocaleString()+' allocated · '+reserved.toLocaleString()+' reserved · '+unknown.toLocaleString()+' unknown bytes':
+    'No map · allocation unknown';
+  for(let b=0;b<stats.banks.length;b++){
+    const node=$('b'+b);
+    const states=new Set(entries.filter(r=>r.end>b*BANK&&r.start<(b+1)*BANK).map(r=>r.state));
+    const flag=states.has('reserved')?'reserved':states.has('allocated')?'allocated':'';
+    node.className=node.className.replace(/ (reserved|allocated)$/,'')+(flag?' '+flag:'');
+    node.title=node.title.split(' · Map ')[0]+(states.size?' · Map '+[...states].join(', '):'');
+    node.setAttribute('aria-label',node.title);
+  }
+  updateStatus();
+}
+$('visitRegion').onclick=()=>go(regions[Number($('regionJump').value)].start);
+$('clearMap').onclick=()=>{mapEpoch++;setRegions([])};
+$('openMap').onclick=()=>$('mapFile').click();
+$('mapFile').onchange=async()=>{
+  const input=$('mapFile'),file=input.files[0];input.value='';
+  if(!file)return;
+  const id=++mapEpoch;
+  try{
+    if(file.size>262144)throw Error('Choose a map up to 256 KiB.');
+    const text=await file.text();
+    if(id!==mapEpoch)return;
+    setRegions(readRegions(JSON.parse(text),data.length));
+    $('message').textContent='';
+  }catch(error){if(id===mapEpoch)$('message').textContent=error.message}
+};
+function selectHit(index){
+  if(!matches.length)return;
+  hit=(index+matches.length)%matches.length;
+  go(matches[hit]);
+  if(!matches.length)return;
+  $('hits').textContent=(hit+1)+' / '+matches.length+(total>matches.length?' of '+total.toLocaleString():'')+' · '+addr(matches[hit]);
+}
+$('searchPane').onsubmit=e=>{
+  e.preventDefault();clearHits();
+  try{
+    const bytes=needle($('findType').value,$('pattern').value);
+    const scope=$('scope').value;
+    const region=scope===''?null:regions[Number(scope)];
+    const start=Math.max(region?.start??0,live?capturedPage:0);
+    const end=Math.min(region?.end??data.length,live?capturedPage+PAGE:data.length);
+    if(!validWindow(start,end))throw Error('Capture a page within the chosen region first.');
+    const result=searchBytes(data,bytes,start,end);
+    matches=result.hits;total=result.count;
+    $('nextHit').disabled=$('lastHit').disabled=matches.length<2;
+    $('message').textContent='';
+    if(matches.length)selectHit(0);
+    else $('hits').textContent='No matches';
+  }catch(error){$('message').textContent=error.message}
+};
+$('nextHit').onclick=()=>selectHit(hit+1);
+$('lastHit').onclick=()=>selectHit(hit-1);
+$('pattern').oninput=$('scope').onchange=clearHits;
+$('findType').onchange=()=>{
+  clearHits();$('pattern').placeholder=$('findType').value==='hex'?'53 54 41 54':'STATION';
+};
+function bookmarkKey(){
+  return 'reu.v1:'+JSON.stringify([live?'reader':sample?'sample':'file',sourceName,data.length]);
+}
+function listMarks(){
+  $('marks').replaceChildren(...bookmarks.map(({label,address},i)=>option(label+' · '+addr(address),i)));
+  $('marks').value='0';
+  $('forget').disabled=$('visit').disabled=$('marks').disabled=!bookmarks.length;
+}
+function loadMarks(){
+  bookmarks=[];$('saved').textContent='';
+  try{
+    const raw=JSON.parse(localStorage.getItem(bookmarkKey())||'[]');
+    if(Array.isArray(raw))bookmarks=raw.filter(m=>typeof m?.label==='string'&&m.label.length<=48&&
+      Number.isInteger(m.address)&&m.address>=0&&m.address<data.length).slice(0,128);
+  }catch{$('saved').textContent='Storage unavailable · session only'}
+  listMarks();
+}
+function saveMarks(){
+  listMarks();
+  try{
+    localStorage.setItem(bookmarkKey(),JSON.stringify(bookmarks));
+    $('saved').textContent='Saved locally';
+  }catch{$('saved').textContent='Storage unavailable · session only'}
+}
+$('bookmarksPane').onsubmit=e=>{
+  e.preventDefault();
+  const label=$('markName').value.trim()||addr(pos);
+  const next=bookmarks.filter(m=>m.label!==label);
+  if(next.length>=128){$('saved').textContent='Remove a bookmark first.';return}
+  bookmarks=[{label,address:pos},...next];saveMarks();$('markName').value='';
+};
+$('visit').onclick=()=>go(bookmarks[Number($('marks').value)].address);
+$('forget').onclick=()=>{bookmarks.splice(Number($('marks').value),1);saveMarks()};
+function selectPage(){
+  $('start').value=hex(pos&~255,6);$('size').value=String(PAGE);$('exportInfo').textContent='';
+}
+$('wholePage').onclick=selectPage;
+$('fromHere').onclick=()=>{
+  $('start').value=hex(pos,6);
+  const left=(live?capturedPage+PAGE:data.length)-pos;
+  $('size').value=String(Math.max(1,Math.min(Number($('size').value)||1,left)));
+  $('exportInfo').textContent='';
+};
+function exportBytes(input,count){
+  const start=parseAddress(input,data.length);
+  if(!/^[0-9]{1,8}$/.test(count)||!validWindow(start,start+Number(count)))
+    throw Error(live?'Choose bytes within the current capture.':'Choose a nonempty range inside the image.');
+  return {bytes:data.slice(start,start+Number(count)),start};
+}
+$('exportPane').onsubmit=e=>{
+  e.preventDefault();
+  try{
+    const {bytes,start}=exportBytes($('start').value,$('size').value);
+    const link=el('a','');
+    link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+    link.download='reu-'+hex(start,6)+'-'+bytes.length+'.bin';
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    $('exportInfo').textContent=bytes.length.toLocaleString()+' bytes · CRC32 '+crc32(bytes);
+  }catch(error){$('exportInfo').textContent=error.message}
+};
+function preview(){
+  const canvas=$('pixels'),sprite=$('format').value==='sprite';
+  const n=sprite?63:8,stride=sprite?64:8;
+  canvas.width=sprite?24:8;canvas.height=sprite?21:8;
+  $('prevFrame').disabled=pos<stride;
+  $('nextFrame').disabled=pos+stride+n>data.length;
+  canvas.hidden=!validWindow(pos,pos+n);
+  if(canvas.hidden){
+    $('previewInfo').textContent='Need '+n+' bytes from the cursor in the current image or capture.';
+    return;
+  }
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle=$('paper').value;ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle=$('ink').value;
+  pixelsFor(data.subarray(pos,pos+n)).forEach((bit,i)=>{
+    if(bit)ctx.fillRect(i%canvas.width,Math.floor(i/canvas.width),1,1);
+  });
+  $('previewInfo').textContent=addr(pos)+' · '+n+' bytes · MSB first · '+stride+'-byte step';
+}
+$('format').onchange=$('ink').oninput=$('paper').oninput=preview;
+$('nextFrame').onclick=()=>go(pos+($('format').value==='sprite'?64:8));
+$('prevFrame').onclick=()=>go(pos-($('format').value==='sprite'?64:8));
+
 let fileLoad=0;
 function loadSample(){
   fileLoad++;
@@ -463,6 +805,7 @@ $('back').onclick=()=>go(pos-PAGE);
 $('forward').onclick=()=>go(pos+PAGE);
 $('prev').onclick=()=>go(nextDiff(data,ref,pos,-1));
 $('next').onclick=()=>go(nextDiff(data,ref,pos,1));
+showTool("Search");
 loadSample();
 </script>
 </html>
