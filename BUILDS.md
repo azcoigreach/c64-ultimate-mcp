@@ -2,10 +2,11 @@
 
 The project baseline is **0.1**. Each completed GitHub milestone advances the minor version once. Starting a feature or opening a PR changes only the build number. The build number is the GitHub PR number.
 
-Completed milestone IDs: 1, 2, 3
+Completed milestone IDs: 1, 2, 3, 4
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.5.32 | [#32](https://github.com/azcoigreach/c64-ultimate-mcp/pull/32) | [Phase 4](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/4) completed. Verify installed tools and PAK fault diagnosis in Chrome. |
 | 0.4.31 | [#31](https://github.com/azcoigreach/c64-ultimate-mcp/pull/31) | Station 64 multi-bank transfer fixture, source diagnosis and complete image checks in VICE. |
 | 0.4.30 | [#30](https://github.com/azcoigreach/c64-ultimate-mcp/pull/30) | Opt-in Turbo settings and device-timed CPU, FETCH and COMPARE benchmarks. |
 | 0.4.29 | [#29](https://github.com/azcoigreach/c64-ultimate-mcp/pull/29) | ld65 symbols, inspector source locations and cooperative assembly checkpoints |
@@ -30,6 +31,8 @@ Completed milestone IDs: 1, 2, 3
 PR #19 shipped to `dev` as **0.1.19** while Phase 1 was open. Closing Phase 1 advanced the minor version to **0.2**, first stamped on PR #20 as **0.2.20**. PRs #21–23 completed the inspector under **0.2**. Closing [Phase 2](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/2) advanced the minor version to **0.3**.
 
 PRs #25–27 implemented DMA history, snapshots and live watches under **0.3**. Closing [Phase 3](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/3) advanced the minor version to **0.4**.
+
+PRs #29–31 added assembly checkpoints, Turbo profiling and the Station 64 fixture under **0.4**. Closing [Phase 4](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/4) advanced the minor version to **0.5**.
 
 The MCP initialization response and startup log identify the build. The connected device's REST API has its own version, returned by `get_version`.
 

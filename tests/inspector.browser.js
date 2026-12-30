@@ -122,4 +122,41 @@ describe('offline REU inspector', function () {
     check(requests.length === 0, 'Trace replay requested ' + requests.join(', '));
     check(element('getTrace').hidden && element('showWatch').hidden, 'Offline reader visible');
   });
+
+  it('finds a damaged PAK byte, named region and assembly line through native file inputs', async () => {
+    async function select(id, name, data) {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([data instanceof Uint8Array ? data : JSON.stringify(data)], name));
+      const input = element(id);
+      input.files = transfer.files;
+      await input.onchange();
+    }
+    const image = new Uint8Array(262144);
+    image[0x1082a] = 0xba;
+    await select('file', 'actual.reu', image);
+    image[0x1082a] = 0xbb;
+    await select('ref', 'expected.reu', image);
+    check(element('diffs').textContent === '1 byte', 'Unexpected image differences');
+    element('showRegions').click();
+    const region = {address:'010800', length:4096, name:'Episode_1', state:'allocated'};
+    await select('mapFile', 'regions.json', {capacity_bytes:image.length, regions:[region]});
+    element('showTrace').click();
+    await select('symbolFile', 'c64.json', {format:'LDS1', space:'c64', matches:[
+      {address:'08EF', name:'chunk1', file:'station_loader.s', line:53}
+    ]});
+    await select('symbolFile', 'reu.json', {format:'LDS1', space:'reu', matches:[
+      {address:region.address, name:region.name}
+    ]});
+    await select('traceFile', 'trace.json', {format:'DMT1', source:'fixture', dropped:0,
+      saturated:false, events:[{sequence:2, source:'fixture', direction:'C64 → REU', c64:'199C',
+        address:region.address, length:region.length, checkpoint:'08EF',
+        verification:'failed', mismatch:'01082A'}]});
+    element('nextFailure').click();
+    check(element('addr').value === '01082A', 'Wrong mismatch address');
+    check(element('regionStatus').textContent.includes(region.name), 'Missing named region');
+    const info = element('symbolInfo').textContent;
+    check(info.includes('chunk1') && info.includes('station_loader.s line 53') &&
+          info.includes('REU $010800 Episode_1'), 'Missing source or REU label');
+    check(element('traceInfo').textContent.includes('Synthetic fixture'), 'Missing replay label');
+  });
 });

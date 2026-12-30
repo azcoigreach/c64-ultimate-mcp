@@ -40,6 +40,7 @@ jobs:
           assert version("c64-ultimate-mcp") == server.__version__
           assert server.__version__ in viewer()
           tools = {tool.name for tool in asyncio.run(server.list_tools())}
+          assert {"asm_symbols", "debug_checkpoint", "turbo_get", "turbo_set", "benchmark"} <= tools
           assert {"dma_trace", "reu_dump", "reu_snapshot", "reu_diff", "reu_watch"} <= tools
           PY
       - name: Require the assembler, linker and C64 emulator
