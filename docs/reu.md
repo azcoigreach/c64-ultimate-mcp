@@ -1,5 +1,7 @@
 # REU development and verification
 
+See [DMA tracing and replay](observability.md) for the transfer history.
+
 ## Inspect a dump
 
 Open [the inspector](../inspector/index.html) from a checkout in a modern desktop browser. It is a standalone HTML file. No server, package install or hardware connection is needed. On Linux, run `xdg-open inspector/index.html` from the repository root.

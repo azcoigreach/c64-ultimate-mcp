@@ -14,6 +14,8 @@ Use [regions and search](docs/reu.md#regions-search-and-previews) to navigate a 
 
 The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and hardware comparison. The inspector works offline or through an [optional loopback viewer](docs/reu.md#live-viewer) in the MCP process. Live transfers require a dedicated C64 session running the REU2 helper. Writes and temporary tests require a reserved range and explicit confirmation. See the [hardware test procedure and results](docs/reu.md#physical-c64u-diagnostic).
 
+[Trace DMA operations](docs/observability.md) from the MCP or an instrumented 6502 program. Replay metadata in the inspector without reissuing commands.
+
 ## Features
 
 ### 🎮 Machine Control

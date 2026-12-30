@@ -10,6 +10,7 @@ from urllib.parse import quote
 from mcp.types import Tool
 
 import reu_regions
+import dma_trace
 
 CATEGORY = "C64 and Cartridge Settings"
 BANK = 65536
@@ -106,9 +107,9 @@ class PendingCommand:
         status = header[12]
         if status == 3:
             self.restore_failed = True
-            raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
+            raise dma_trace.TerminalFailure("RESTORE FAILED. Stop and preserve the backup at $C200.")
         if status > 1 or (status and self.operation == FETCH):
-            raise RuntimeError("DMA failed. Check the scratch area before retrying.")
+            raise dma_trace.TerminalFailure("DMA failed. Check the scratch area before retrying.")
         return status
 
 
@@ -117,6 +118,7 @@ class MachineSession:
     """The hardware can outlive its caller. Access pending only under lock."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     pending: PendingCommand | None = None
+    history: dma_trace.History = field(default_factory=dma_trace.History)
 
     def require_ready(self):
         if self.pending is not None:
@@ -203,7 +205,12 @@ class Mailbox:
                 return fresh
         raise RuntimeError("REU helper heartbeat stopped")
 
-    async def command(self, operation, start, size, payload=None):
+    async def command(self, operation, start, size, payload=None, *, expected=None):
+        if operation not in dma_trace.DIRECTIONS:
+            raise ValueError("Invalid REU operation")
+        return await MACHINE.history.observe(self._command, operation, start, size, payload, expected)
+
+    async def _command(self, operation, start, size, payload):
         if not 0 <= start < start + size <= self.capacity or size > PAGE:
             raise ValueError("Invalid DMA range")
         if operation not in (FETCH, STASH, COMPARE, TEST):
@@ -245,16 +252,17 @@ class Mailbox:
             raise RuntimeError("Helper changed during data transfer")
         return data, status
 
-    async def fetch(self, start, length):
+    async def fetch(self, start, length, expected=None):
         result = bytearray()
         for i in range(0, length, PAGE):
-            block, _ = await self.command(FETCH, start+i, min(PAGE, length-i))
+            want = None if expected is None else expected[i:i+PAGE]
+            block, _ = await self.command(FETCH, start+i, min(PAGE, length-i), expected=want)
             result.extend(block)
         return bytes(result)
 
     async def transaction(self, operation, offset, length, expected):
         if operation == FETCH:
-            return report_readback(offset, await self.fetch(offset, length), expected)
+            return report_readback(offset, await self.fetch(offset, length, expected), expected)
         if operation == TEST:
             # Keep the guard bytes outside the interval being tested.
             left = max(0, offset-1)
@@ -262,12 +270,14 @@ class Mailbox:
             before = await self.fetch(left, extent)
             # Each test byte must differ from its original, even on patterned RAM.
             expected = bytes(b ^ 0xff for b in before[offset-left:offset-left+length])
-        actual, status = await self.command(operation, offset, length, expected)
+        # REU2 STASH, COMPARE and TEST all return the independent FETCH
+        # performed after COMPARE. Staging a payload alone never verifies it.
+        actual, status = await self.command(operation, offset, length, expected, expected=expected)
         result = report(offset, actual, expected)
         result["compare_passed"] = status == 0
         result["verified"] &= status == 0
         if operation == TEST:
-            after = await self.fetch(left, extent)
+            after = await self.fetch(left, extent, before)
             i = offset - left
             result["restored"] = before[i:i+length] == after[i:i+length]
             result["guards_checked"] = extent-length
@@ -330,6 +340,7 @@ def definitions():
         tools.append(Tool(name=name, description=description, inputSchema={
             "type": "object", "properties": props, "required": [k for k in props if k != "image"],
             "additionalProperties": False}))
+    tools.append(dma_trace.definition())
     return tools + reu_regions.definitions(SIZES.values(), MAX_READ)
 
 
@@ -361,6 +372,18 @@ async def search(args, get, put):
 
 
 async def execute(name, args, get, put):
+    if name == "dma_trace":
+        if args["source"] == "mcp":
+            return MACHINE.history.export()
+        if args["source"] != "assembly" or os.getenv("C64_DMA_TRACE") != "1":
+            raise ValueError("Enable C64_DMA_TRACE=1 only for an instrumented program")
+        async with MACHINE.lock:
+            MACHINE.require_ready()
+            box = Mailbox(get, None, MAX_SIZE)
+            raw = await box.read(dma_trace.BASE, PAGE)
+            if raw != await box.read(dma_trace.BASE, PAGE):
+                raise RuntimeError("Trace changed during capture. Quiesce the program and retry.")
+            return dma_trace.decode(raw)
     if name == "reu_memory_map":
         return reu_regions.memory_map(args, SIZES.values())
     if name == "reu_search":

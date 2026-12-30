@@ -21,6 +21,9 @@ endline: .word 0
 .assert * - header = 14, error, "Bad SYS header"
 start:
     cld
+.ifdef TRACE
+    jsr trace_init
+.endif
     lda #0
     ldx #12
 clear:
@@ -113,6 +116,7 @@ write:
     lda #$90
     jsr dma
     bne return
+    jmp compare             ; REU2 STASH always runs COMPARE and FETCH
 compare:
     ldy #>buf
     lda #$93
@@ -132,7 +136,13 @@ fetch:
     lda #$91
 ; A = immediate REU command, Y = C64 page. Reset every DMA field each time,
 ; since a failed COMPARE can leave a partially advanced transfer.
+.ifdef TRACE
+    jmp dma
+.include "dma_trace.inc"
+dma_raw:
+.else
 dma:
+.endif
     pha
     lda #0
     sta $df09

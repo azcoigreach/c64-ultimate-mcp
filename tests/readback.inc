@@ -83,11 +83,62 @@ publish_request:
     rts
 
 check_restored:
+    jmp verify_restored
+restore_rejected:
+    jmp fail
+verify_restored:
+.ifdef TRACE
+    ; The first and third REU2 requests each issue STASH, COMPARE, FETCH.
+    ; Sequence 9 overwrites slot 0. Verify every retained command.
+    ldx #7
+    ldy #112
+trace_commands:
+    lda $c312,y
+    cmp expected_commands,x
+    bne restore_rejected
+    tya
+    sec
+    sbc #16
+    tay
+    dex
+    bpl trace_commands
+    lda $c304
+    ora $c306
+    bne restore_rejected
+    lda $c305
+    cmp #9
+    bne restore_rejected
+    cmp $c310
+    bne restore_rejected
+    lda $c312
+    cmp #$91
+    bne restore_rejected
+    lda $c313
+    cmp #$c1
+    bne restore_rejected
+    lda $c314
+    and $c315
+    cmp #$ff
+    bne restore_rejected
+    lda $c317
+    cmp #2
+    bne restore_rejected
+    lda $c342
+    cmp #$93
+    bne restore_rejected
+    lda $c348
+    cmp #1
+    bne restore_rejected
+.endif
     lda $c100
     cmp #$cd
-    bne rejected
+    bne restore_rejected
     lda $c101
     cmp #$ef
-    bne rejected
+    bne restore_rejected
     lda #$51
     rts
+.ifdef TRACE
+; Physical slot order after wrap is 9, 2, 3, 4, 5, 6, 7, 8.
+expected_commands: .byte $91,$93,$91,$93,$91,$90,$93,$91
+.endif

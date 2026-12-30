@@ -41,6 +41,13 @@ class Inspector(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(reply["connected"])
             self.assertIsNotNone(datetime.fromisoformat(reply["captured_at"]).tzinfo)
 
+    async def test_trace_endpoint(self):
+        await self.client.post("/api/page/010000", headers=HEADERS)
+        log = (await self.client.post("/api/trace", headers=HEADERS)).json()
+        self.assertEqual(log["events"][0]["address"], "010000")
+        self.assertEqual((await self.client.post("/api/trace")).status_code, 403)
+        self.assertEqual((await self.client.get("/api/trace")).status_code, 405)
+
     async def test_no_foreign_requests_or_writes(self):
         path = "/api/page/000000"
         for headers in ({}, {"Origin": ORIGIN}, {**HEADERS, "Origin": "https://example.org"},

@@ -5,6 +5,7 @@ on:
     paths:
       - "inspector/**"
       - "src/**"
+      - "examples/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/inspector.yml"
