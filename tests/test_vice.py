@@ -27,12 +27,16 @@ class EmulatedDMA(unittest.TestCase):
     def test_alias_detection(self):
         self.run_image(["-D", "SELFTEST", "-D", "SIM", "-D", "ALIAS"], 8192)
 
-    def run_image(self, flags, size=16384):
+    def test_checkpoint_resume_and_detach(self):
+        for flags in ([], ["-D", "EXPIRE"]):
+            self.run_image(flags, program="examples/checkpoint_demo.s", rom="tests/checkpoint_rom.s")
+
+    def run_image(self, flags, size=16384, program="examples/reu_reader.s", rom="tests/reader_rom.s"):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             for source, start, output in [
-                ("examples/reu_reader.s", "0x07ff", "reader.prg"),
-                ("tests/reader_rom.s", "0xe000", "kernal.bin"),
+                (program, "0x07ff", "reader.prg"),
+                (rom, "0xe000", "kernal.bin"),
             ]:
                 subprocess.run(["ca65", *flags, str(ROOT/source), "--bin-include-dir", temp,
                                 "-o", "test.o"], cwd=work, check=True)
