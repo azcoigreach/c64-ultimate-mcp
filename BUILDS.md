@@ -2,10 +2,11 @@
 
 The project baseline is **0.1**. Each completed GitHub milestone advances the minor version once. Starting a feature or opening a PR changes only the build number. The build number is the GitHub PR number.
 
-Completed milestone IDs: 1, 2
+Completed milestone IDs: 1, 2, 3
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.4.28 | [#28](https://github.com/azcoigreach/c64-ultimate-mcp/pull/28) | [Phase 3](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/3) completed. Verify installed tools, browser replay and hardware cleanup. |
 | 0.3.27 | [#27](https://github.com/azcoigreach/c64-ultimate-mcp/pull/27) | Bounded REU watches, timestamped changes, gaps and inspector controls |
 | 0.3.26 | [#26](https://github.com/azcoigreach/c64-ultimate-mcp/pull/26) | Repeatable REU captures, protected baselines and bank-aware differences |
 | 0.3.25 | [#25](https://github.com/azcoigreach/c64-ultimate-mcp/pull/25) | DMA history, 6502 ring buffer, trace export and inspector replay |
@@ -24,6 +25,8 @@ Completed milestone IDs: 1, 2
 4. Close a milestone when its work is complete. The next stamp counts that milestone once. Reopening and closing it again leaves the count unchanged. A failed lookup stops the script. Use `--offline` for a local check against the recorded IDs.
 
 PR #19 shipped to `dev` as **0.1.19** while Phase 1 was open. Closing Phase 1 advanced the minor version to **0.2**, first stamped on PR #20 as **0.2.20**. PRs #21–23 completed the inspector under **0.2**. Closing [Phase 2](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/2) advanced the minor version to **0.3**.
+
+PRs #25–27 implemented DMA history, snapshots and live watches under **0.3**. Closing [Phase 3](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/3) advanced the minor version to **0.4**.
 
 The MCP initialization response and startup log identify the build. The connected device's REST API has its own version, returned by `get_version`.
 
