@@ -65,6 +65,8 @@ def application(port, get, put):
         if (request.headers.get("origin") != origin or
                 request.headers.get("x-reu-inspector") != "1"):
             return Response(status_code=403)
+        if request.url.path == "/api/trace":
+            return JSONResponse(reu.MACHINE.history.export())
         address = request.path_params["address"]
         if not re.fullmatch("[0-9A-Fa-f]{4}00", address):
             return JSONResponse({"error": "Expected an aligned 256-byte page."}, status_code=400)
@@ -75,7 +77,8 @@ def application(port, get, put):
                                  "error": "Read failed. Check the REU2 helper, address and connection."},
                                 status_code=503)
 
-    routes = Starlette(routes=[Route("/", index), Route("/api/page/{address}", page, methods=["POST"])])
+    routes = Starlette(routes=[Route("/", index), Route("/api/trace", page, methods=["POST"]),
+                               Route("/api/page/{address}", page, methods=["POST"])])
 
     async def app(scope, receive, send):
         if scope["type"] != "http":

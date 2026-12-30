@@ -83,11 +83,45 @@ publish_request:
     rts
 
 check_restored:
+    jmp verify_restored
+restore_rejected:
+    jmp fail
+verify_restored:
+.ifdef TRACE
+    ; 3 + 2 + 3 + 1 events. Sequence 9 overwrote slot 0.
+    lda $c304
+    ora $c306
+    bne restore_rejected
+    lda $c305
+    cmp #9
+    bne restore_rejected
+    cmp $c310
+    bne restore_rejected
+    lda $c312
+    cmp #$91
+    bne restore_rejected
+    lda $c313
+    cmp #$c1
+    bne restore_rejected
+    lda $c314
+    and $c315
+    cmp #$ff
+    bne restore_rejected
+    lda $c317
+    cmp #2
+    bne restore_rejected
+    lda $c342
+    cmp #$93
+    bne restore_rejected
+    lda $c348
+    cmp #1
+    bne restore_rejected
+.endif
     lda $c100
     cmp #$cd
-    bne rejected
+    bne restore_rejected
     lda $c101
     cmp #$ef
-    bne rejected
+    bne restore_rejected
     lda #$51
     rts

@@ -221,3 +221,18 @@ test('live preview controls cannot request another page or use expired bytes',as
   assert.equal(reads,2);
   $('disconnect').click();
 });
+test('replay steps to the first bad byte without issuing device commands',async()=>{
+  const {$,run}=fixture();
+  const event={sequence:1,source:'assembly',jiffy:0,c64:'C100',direction:'Compare',
+    address:'00FFFE',length:3,verification:'passed'};
+  const log={format:'DMT1',source:'assembly',saturated:false,dropped:2,events:[
+    event,{...event,sequence:2,verification:'failed',mismatch:'010000'}]};
+  $('traceFile').files=[{size:512,text:async()=>JSON.stringify(log)}];
+  await $('traceFile').onchange();
+  $('nextFailure').click();
+  assert.equal($('addr').value,'010000');
+  assert.match($('traceInfo').textContent,/2 dropped/);
+  $('prevEvent').click();assert.equal($('addr').value,'00FFFE');
+  log.events[1].mismatch='020000';
+  assert.throws(()=>run('setTrace('+JSON.stringify(log)+')'),/Malformed/);
+});

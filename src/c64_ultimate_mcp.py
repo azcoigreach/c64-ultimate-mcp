@@ -806,7 +806,7 @@ _LOCAL_TOOLS = frozenset({
 @app.call_tool()
 async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageContent | EmbeddedResource]:
     """Keep each device operation together, even when it makes several requests."""
-    if name.startswith("reu_") or name in _LOCAL_TOOLS:
+    if name == "dma_trace" or name.startswith("reu_") or name in _LOCAL_TOOLS:
         return await _dispatch_tool(name, arguments)
     async with reu.MACHINE.lock:
         # Check after acquiring the lock, including for calls queued before a failure.
@@ -823,7 +823,7 @@ async def _dispatch_tool(name: str, arguments: Any) -> Sequence[TextContent | Im
         result = None
         
         # System Information
-        if name.startswith("reu_"):
+        if name == "dma_trace" or name.startswith("reu_"):
             result = await reu.execute(name, arguments, api_get, api_put)
         elif name == "get_version":
             result = await api_get("/v1/version")

@@ -111,6 +111,7 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
 .bank.reserved{box-shadow:inset 0 -3px #febc60}
 .bank.allocated{box-shadow:inset 0 -3px #ac9dff}
 @media(max-width:610px){#switches,.pane{padding:9px}.bench button{padding:6px}#regionStatus{width:100%}#pattern{flex:1;min-width:10ch}}
+#transfer{flex-basis:100%;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
 </style>
 <main>
 <header>
@@ -136,6 +137,7 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
     <button id="showRegions" aria-controls="regionsPane">Regions</button>
     <button id="showBookmarks" aria-controls="bookmarksPane">Bookmarks</button>
     <button id="showExport" aria-controls="exportPane">Export</button>
+    <button id="showTrace" aria-controls="tracePane">DMA trace</button>
     <button id="showPreview" aria-controls="previewPane">Preview</button>
     <span class="spacer"></span><span id="regionStatus" class="muted" aria-live="polite"></span>
   </div>
@@ -168,6 +170,16 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
     <button type="button" id="fromHere">From cursor</button><button type="button" id="wholePage">This page</button>
     <button id="export" class="primary">Save .bin</button><span id="exportInfo" class="muted" role="status"></span>
   </form>
+  <div id="tracePane" class="tools pane" hidden>
+    <button id="openTrace">Open trace JSON</button><input id="traceFile" type="file" accept=".json" hidden>
+    <button id="getTrace" hidden>Read MCP log</button><button id="saveTrace" disabled>Export JSON</button>
+    <span id="traceInfo" class="muted">DMT1 · replay only · displayed bytes belong to the current source</span>
+    <select id="traceList" aria-label="Observed transfers" disabled></select>
+    <button id="prevEvent" aria-label="Previous transfer" disabled>←</button>
+    <button id="nextEvent" aria-label="Next transfer" disabled>→</button>
+    <button id="nextFailure" disabled>Next problem</button><button id="locate" disabled>Locate</button>
+    <span id="transfer" role="status"></span>
+  </div>
   <div id="previewPane" class="tools pane" hidden>
     <canvas id="pixels" width="24" height="21" role="img" aria-label="Monochrome sprite or character"></canvas>
     <div>
@@ -569,7 +581,7 @@ function moveKey(e,index,bank=false){
   go(b*BANK);$('b'+b).focus();
 }
 let regions=[],matches=[],hit=-1,total=0,bookmarks=[],mapEpoch=0;
-const panes=['Search','Regions','Bookmarks','Export','Preview'];
+const panes=['Search','Regions','Bookmarks','Export','Trace','Preview'];
 function showTool(name){
   for(const tool of panes){
     const button=$('show'+tool),panel=$(tool.toLowerCase()+'Pane');
@@ -770,6 +782,103 @@ function preview(){
 $('format').onchange=$('ink').oninput=$('paper').oninput=preview;
 $('nextFrame').onclick=()=>stepFrame(1);
 $('prevFrame').onclick=()=>stepFrame(-1);
+
+// Replay is metadata navigation. Importing a trace never sends commands.
+let traceLog=null, traceIndex=0, traceGeneration=0;
+function setTrace(log){
+  if(log?.format!=='DMT1'||!['mcp','assembly'].includes(log.source)||
+     !Number.isSafeInteger(log.dropped)||log.dropped<0||typeof log.saturated!=='boolean'||
+     !Array.isArray(log.events)||log.events.length>128)throw Error('Invalid DMT1 trace');
+  let last=0;
+  for(const e of log.events){
+    const first=parseInt(e.address,16);
+    if(typeof e.address!=='string'||!/^[0-9a-f]{6}$/i.test(e.address)||
+       !Number.isInteger(e.length)||e.length<1||e.length>256||first+e.length>MAX||
+       typeof e.c64!=='string'||!/^[0-9a-f]{4}$/i.test(e.c64)||
+       !Number.isSafeInteger(e.sequence)||e.sequence<=last||e.source!==log.source||
+       typeof e.direction!=='string'||e.direction.length>32||
+       !['passed','failed','unchecked','unconfirmed'].includes(e.verification)||
+       (e.source==='assembly'?(!Number.isInteger(e.jiffy)||e.jiffy<0||e.jiffy>=MAX):
+          (typeof e.timestamp!=='string'||!Number.isFinite(Date.parse(e.timestamp))||
+           !Number.isSafeInteger(e.duration_us)||e.duration_us<0))||
+       (e.mismatch!==undefined&&(typeof e.mismatch!=='string'||!/^[0-9a-f]{6}$/i.test(e.mismatch)||
+          parseInt(e.mismatch,16)<first||parseInt(e.mismatch,16)>=first+e.length)))
+      throw Error('Malformed or unordered DMA event');
+    last=e.sequence;
+  }
+  traceLog=log;
+  traceIndex=0;
+  renderTrace();
+}
+function renderTrace(){
+  const list=traceLog.events;
+  $('traceInfo').textContent=traceLog.source+' · '+list.length+' observed · '+
+    (traceLog.saturated?'at least ':'')+traceLog.dropped+' dropped · other DMA unobserved';
+  $('traceList').replaceChildren(...list.map((e,i)=>option(
+    '#'+e.sequence+' · '+e.direction+' · $'+e.address+' · '+e.verification,i)));
+  $('traceList').value=String(traceIndex);
+  $('traceList').disabled=$('locate').disabled=!list.length;
+  $('saveTrace').disabled=false;
+  $('prevEvent').disabled=traceIndex===0;
+  $('nextEvent').disabled=traceIndex+1>=list.length;
+  $('nextFailure').disabled=!list.some(problem);
+  const e=list[traceIndex];
+  $('transfer').className=e&&problem(e)?'warn':'muted';
+  $('transfer').textContent=e?e.direction+' · C64 $'+e.c64+' · REU $'+e.address+
+    '–'+addr(parseInt(e.address,16)+e.length-1)+' · '+e.length+' bytes · '+e.verification+
+    (e.mismatch?' at $'+e.mismatch:'')+' · '+(e.source==='assembly'?'jiffy '+e.jiffy:
+    e.timestamp+' · '+e.duration_us+' µs'):'No recorded transfers';
+}
+function problem(e){return ['failed','unconfirmed'].includes(e.verification)}
+function locateEvent(){
+  const e=traceLog.events[traceIndex],start=parseInt(e.mismatch??e.address,16);
+  if(start>=data.length){$('message').textContent='Outside current memory source';return}
+  if(live&&!validWindow(start,start+1)){
+    $('message').textContent='Capture '+addr(start)+' explicitly to inspect live bytes.';return;
+  }
+  go(start);
+}
+function stepEvent(i){
+  traceIndex=i;renderTrace();locateEvent();
+}
+$('traceList').onchange=()=>stepEvent(Number($('traceList').value));
+$('prevEvent').onclick=()=>stepEvent(traceIndex-1);
+$('nextEvent').onclick=()=>stepEvent(traceIndex+1);
+$('nextFailure').onclick=()=>{
+  const list=traceLog.events;
+  for(let i=1;i<=list.length;i++){
+    const target=(traceIndex+i)%list.length;
+    if(problem(list[target]))return stepEvent(target);
+  }
+};
+$('locate').onclick=locateEvent;
+async function readTrace(read){
+  const generation=++traceGeneration;
+  try{
+    const log=await read();
+    if(generation===traceGeneration){setTrace(log);$('message').textContent=''}
+  }catch(error){if(generation===traceGeneration)$('message').textContent=error.message}
+}
+$('openTrace').onclick=()=>$('traceFile').click();
+$('traceFile').onchange=()=>{
+  const file=$('traceFile').files[0];$('traceFile').value='';
+  if(file)return readTrace(async()=>{
+    if(file.size>131072)throw Error('Trace exceeds 128 KiB');
+    return JSON.parse(await file.text());
+  });
+};
+$('getTrace').hidden=!readerAvailable;
+$('getTrace').onclick=()=>readTrace(async()=>{
+  const response=await fetch('/api/trace',{method:'POST',headers:{'X-REU-Inspector':'1'}});
+  if(!response.ok)throw Error('Trace unavailable');
+  return response.json();
+});
+$('saveTrace').onclick=()=>{
+  const link=el('a','');
+  link.download='dma-trace.json';
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(traceLog)],{type:'application/json'}));
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+};
 
 let fileLoad=0;
 function loadSample(){
