@@ -236,3 +236,49 @@ test('replay steps to the first bad byte without issuing device commands',async(
   log.events[1].mismatch='020000';
   assert.throws(()=>run('setTrace('+JSON.stringify(log)+')'),/Malformed/);
 });
+test('bounded watch streams changes and gaps separately from captured bytes',async()=>{
+  const id='a'.repeat(32),calls=[];
+  let n=0;
+  const {$,run}=fixture({fetch:async url=>{
+    calls.push(url);
+    if(url.includes('/api/page/'))return capture();
+    if(url.includes('/start/'))return {ok:true,json:async()=>({id})};
+    if(!url.includes('/next/'))throw Error('Unexpected watch request');
+    const seq=++n, value=seq-1;
+    return {ok:true,json:async()=>({id,source:'reader',sequence:seq,address:'000000',
+      length:1,capacity_bytes:131072,data:'0'+value,crc32:value?'A505DF1B':'D202EF8D',
+      timestamp:new Date().toISOString(),state:seq===2?'stopped':'active',
+      changes:value?[{address:'000000',before:'00',after:'01'}]:[],baseline:!value,
+      gap:!!value,missed:value})};
+  }});
+  await run('connectReader()');
+  $('showWatch').click();
+  $('watchLength').value='1';$('watchRate').value='500';$('watchLimit').value='2';
+  const crc=$('pageCrc').textContent;
+  await $('watchStart').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,4);
+  assert.equal($('watchStatus').textContent,'Sample limit reached');
+  assert.match($('watchHistory').children[0].textContent,/GAP.*00→01/);
+  assert.equal($('pageCrc').textContent,crc);
+  $('disconnect').click();
+  assert.equal($('watchHistory').children.length,0);
+});
+test('leaving the watch pane releases a late subscription without pulling a sample',async()=>{
+  let finish;
+  const urls=[],id='b'.repeat(32);
+  const {$,run}=fixture({fetch:async url=>{
+    urls.push(url);
+    if(url.includes('/api/page/'))return capture();
+    if(url.includes('/start/'))await new Promise(resolve=>{finish=resolve});
+    return {ok:true,json:async()=>({id})};
+  }});
+  await run('connectReader()');$('showWatch').click();
+  $('watchLength').value='1';$('watchRate').value='500';$('watchLimit').value='2';
+  const started=$('watchStart').click();
+  $('showSearch').click();
+  finish();await started;
+  assert.equal(urls.length,3);
+  assert.equal(urls[2],'/api/watch/stop/'+id);
+  $('disconnect').click();
+});

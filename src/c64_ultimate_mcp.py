@@ -1153,7 +1153,10 @@ async def main():
     with reader_owner():
         async with (serve(api_get, api_put),
                     mcp.server.stdio.stdio_server() as (read_stream, write_stream)):
-            await app.run(read_stream, write_stream, app.create_initialization_options())
+            try:
+                await app.run(read_stream, write_stream, app.create_initialization_options())
+            finally:
+                reu.MACHINE.watches.close()
 
 
 def cli():

@@ -18,6 +18,8 @@ The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and ha
 
 [Capture and compare snapshots](docs/observability.md#snapshots-and-comparisons) with `reu_dump`, `reu_snapshot` and `reu_diff`.
 
+[Watch a live REU range](docs/observability.md#range-watches) with `reu_watch` or the inspector’s Watch panel.
+
 ## Features
 
 ### 🎮 Machine Control

@@ -49,3 +49,25 @@ For a selected live baseline use `reu_snapshot` with the dedicated REU2 helper r
 ```
 
 To compare whole dumps visually, open the current raw `.reu` in the inspector and use **Compare image** for the earlier raw dump. Use the hex addresses from the diff to jump to changed bytes.
+
+## Range watches
+
+The **Watch** panel is available in [hardware mode](reu.md#live-viewer) after selecting **Read C64U**. Open it at the target address. Set a byte count (1–256), minimum interval (500–60,000 ms) and sample limit (1–1,000). Choose **Start watch**. Defaults are 16 bytes, 2 seconds and 60 samples. The first sample establishes the baseline. The panel keeps the last 12 observations, showing the first 16 changes in each. Times are UTC. The hex dump remains an independent, explicitly captured page. Closing the watch panel, changing sources or hiding the viewer stops sampling.
+
+Start a separate MCP subscription with `reu_watch`.
+
+```json
+{"action":"start","address":"00FFF0","length":32,"interval_ms":2000,"max_samples":60}
+```
+
+Pass its returned ID to the same tool with `{"action":"next","id":"…"}` for each sample. Other actions taking the same ID are `status`, `pause`, `resume` and `stop`. MCP and browser IDs are scoped separately. There are four slots per process. Unused subscriptions expire after 90 seconds. A stopped watch releases its baseline immediately. Use a new subscription after the limit, a disconnect or an error.
+
+**Backpressure and gaps.** Only one pull can be pending per subscription. No pull means no read. The interval starts when the last sample finishes. The viewer waits for each result before asking for another one. A paused watch retains the baseline. After resuming, the next result flags a gap. `missed` counts whole extra intervals elapsed after the next sample was due. Each reply includes the selected bytes, CRC32, absolute addresses of all changes relative to the preceding sample, a sequence number and timestamp. Changes that revert between samples are invisible. Use [instrumentation](#dma-trace) to study individual transfers.
+
+All reads use the same device lock and REU2 interlock as `reu_read`. Pausing or stopping prevents future reads. Work already issued to the C64 can finish. If a disconnect interrupts an issued command, use `reu_detect` to confirm completion before restarting. Keep the helper running. Keep other DMA users stopped. The process lock cannot coordinate independent clients.
+
+## Physical check on a 16 MiB C64U
+
+The Phase 3 check used the traced REU2 helper, $D031 set to $0F and the Python operations forwarded through the existing device connection. A pair of two-pass snapshots bookended a two-sample watch of 32 bytes at $00FFF0. Both snapshots and both samples returned CRC32 `1FD72DE5`. The diff reported zero changed bytes. The two logs agreed on all six FETCH operations, including sequence, addresses, direction and length. The assembly ring dropped none.
+
+At the requested 500 ms interval the second sample reported 16 missed intervals over that connection. This is a gap report, not a hardware throughput benchmark. No REU write was issued. After quitting to BASIC, all 1,024 bytes of saved scratch RAM and the original speed register were checked. The browser tests use simulated device data.
