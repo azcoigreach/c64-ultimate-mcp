@@ -193,3 +193,31 @@ test('unsampled and expired ranges cannot be searched or exported',async()=>{
   $('searchPane').onsubmit({preventDefault(){}});
   assert.match($('message').textContent,/Capture/);
 });
+test('live preview controls cannot request another page or use expired bytes',async()=>{
+  let reads=0;
+  const {$,run,jump}=fixture({fetch:async url=>{
+    reads++;
+    return capture({address:url.split('/').pop()});
+  }});
+  await run('connectReader()');
+  await run('go(0x100)');
+  $('pixels').getContext=()=>({fillRect(){}});
+  $('format').value='sprite';$('showPreview').click();
+  assert.equal($('prevFrame').disabled,true);
+  $('prevFrame').click();
+  assert.equal($('nextFrame').disabled,false);
+  $('nextFrame').click();assert.equal($('addr').value,'000140');
+  jump('0001C0');assert.equal($('nextFrame').disabled,true);
+  $('nextFrame').click();
+  $('format').value='char';$('format').onchange();
+  jump('0001F1');assert.equal($('nextFrame').disabled,true);
+  jump('0001F0');assert.equal($('nextFrame').disabled,false);
+  run('staleAt=Date.now()-1');
+  $('nextFrame').click();
+  assert.equal($('addr').value,'0001F0');
+  assert.equal($('pixels').hidden,true);
+  assert.equal($('prevFrame').disabled,true);
+  assert.equal($('nextFrame').disabled,true);
+  assert.equal(reads,2);
+  $('disconnect').click();
+});

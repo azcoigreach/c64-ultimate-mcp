@@ -737,12 +737,23 @@ $('exportPane').onsubmit=e=>{
     $('exportInfo').textContent=bytes.length.toLocaleString()+' bytes · CRC32 '+crc32(bytes);
   }catch(error){$('exportInfo').textContent=error.message}
 };
+function frameTarget(direction){
+  const sprite=$('format').value==='sprite';
+  const target=pos+direction*(sprite?64:8);
+  return validWindow(target,target+(sprite?63:8))?target:null;
+}
+function stepFrame(direction){
+  // Check again on click in case the capture expired before its timer ran.
+  const target=frameTarget(direction);
+  if(target!==null)go(target);
+  else preview();
+}
 function preview(){
   const canvas=$('pixels'),sprite=$('format').value==='sprite';
   const n=sprite?63:8,stride=sprite?64:8;
   canvas.width=sprite?24:8;canvas.height=sprite?21:8;
-  $('prevFrame').disabled=pos<stride;
-  $('nextFrame').disabled=pos+stride+n>data.length;
+  $('prevFrame').disabled=frameTarget(-1)===null;
+  $('nextFrame').disabled=frameTarget(1)===null;
   canvas.hidden=!validWindow(pos,pos+n);
   if(canvas.hidden){
     $('previewInfo').textContent='Need '+n+' bytes from the cursor in the current image or capture.';
@@ -757,8 +768,8 @@ function preview(){
   $('previewInfo').textContent=addr(pos)+' · '+n+' bytes · MSB first · '+stride+'-byte step';
 }
 $('format').onchange=$('ink').oninput=$('paper').oninput=preview;
-$('nextFrame').onclick=()=>go(pos+($('format').value==='sprite'?64:8));
-$('prevFrame').onclick=()=>go(pos-($('format').value==='sprite'?64:8));
+$('nextFrame').onclick=()=>stepFrame(1);
+$('prevFrame').onclick=()=>stepFrame(-1);
 
 let fileLoad=0;
 function loadSample(){
