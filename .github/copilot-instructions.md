@@ -18,7 +18,7 @@ The C64 Ultimate MCP is structured around a Model Context Protocol (MCP) server 
 ## Developer Workflows
 ### Branches and build numbers
 
-Follow [the build workflow](../BUILDS.md). Branch from `dev` into `feature/<name>` and target `dev`. Stamp the build with the feature series and GitHub PR number. Create a major.minor tag only for an explicitly selected release.
+Follow [the build workflow](../BUILDS.md). Branch from `dev` into `feature/<name>` and target `dev`. Advance the minor only when a milestone closes. Use the GitHub PR number as the build number. Create a major.minor tag only for an explicitly selected release.
 
 ### Setting Up the Environment
 1. Clone the repository:

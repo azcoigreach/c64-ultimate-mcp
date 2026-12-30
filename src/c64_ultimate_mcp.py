@@ -44,7 +44,7 @@ load_dotenv(os.path.abspath(_env_path), override=False)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c64-ultimate-mcp")
 
-__version__ = "0.2.19"
+__version__ = "0.1.19"
 app = Server("c64-ultimate-mcp", version=__version__)
 
 # Configuration - can be overridden via environment variables
