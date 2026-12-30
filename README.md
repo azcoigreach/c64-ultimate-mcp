@@ -16,6 +16,8 @@ The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and ha
 
 [Trace DMA operations](docs/observability.md) from the MCP or an instrumented 6502 program. Replay metadata in the inspector without reissuing commands.
 
+[Capture and compare snapshots](docs/observability.md#snapshots-and-comparisons) with `reu_dump`, `reu_snapshot` and `reu_diff`.
+
 ## Features
 
 ### 🎮 Machine Control

@@ -44,7 +44,7 @@ c64-ultimate-mcp-graphics = "graphics.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src", c64u_inspector = "inspector"}
-py-modules = ["c64_ultimate_mcp", "assembler", "tokenizer", "reu", "reu_regions", "dma_trace", "inspector_server"]
+py-modules = ["c64_ultimate_mcp", "assembler", "tokenizer", "reu", "reu_regions", "dma_trace", "reu_snapshots", "inspector_server"]
 
 packages = ["graphics", "graphics.emitters", "graphics.encoders", "c64u_inspector"]
 

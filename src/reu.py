@@ -11,6 +11,7 @@ from mcp.types import Tool
 
 import reu_regions
 import dma_trace
+import reu_snapshots
 
 CATEGORY = "C64 and Cartridge Settings"
 BANK = 65536
@@ -340,6 +341,7 @@ def definitions():
         tools.append(Tool(name=name, description=description, inputSchema={
             "type": "object", "properties": props, "required": [k for k in props if k != "image"],
             "additionalProperties": False}))
+    tools.extend(reu_snapshots.definitions(MAX_SIZE, MAX_READ))
     tools.append(dma_trace.definition())
     return tools + reu_regions.definitions(SIZES.values(), MAX_READ)
 
@@ -371,7 +373,42 @@ async def search(args, get, put):
     return dict(result, address=f"{offset:06X}", length=length, source=source)
 
 
+async def capture(name, args, get, put):
+    reu_snapshots.destination(args, name == "reu_snapshot")
+    live = None
+    if args["source"] == "reader" and "image" not in args:
+        if os.getenv("C64_REU_READER") != "1":
+            raise ValueError("Dedicated reader disabled")
+        address, length = args.get("address"), args.get("length")
+        offset = span(address, length)
+        async with MACHINE.lock:
+            MACHINE.require_ready()
+
+            async def capacity():
+                return detect(await get("/v1/configs/" + quote(CATEGORY)))["capacity_bytes"]
+
+            size = await capacity()
+            span(address, length, size)
+            mailbox = Mailbox(get, put, size)
+            try:
+                first = await asyncio.wait_for(mailbox.fetch(offset, length), TRANSACTION_TIMEOUT)
+                check = await asyncio.wait_for(mailbox.fetch(offset, length, first), TRANSACTION_TIMEOUT)
+                if len(first) != length or first != check or size != await capacity():
+                    raise RuntimeError("Torn or incomplete live capture")
+                live = offset, first, size, reu_snapshots.now()
+            finally:
+                MACHINE.pending = mailbox.pending
+    elif args["source"] != "image" or not args.get("image"):
+        raise ValueError("Choose reader or image with a raw image path")
+    return await asyncio.to_thread(reu_snapshots.capture, args, name == "reu_snapshot",
+                                   SIZES.values(), live)
+
+
 async def execute(name, args, get, put):
+    if name in ("reu_snapshot", "reu_dump"):
+        return await capture(name, args, get, put)
+    if name == "reu_diff":
+        return await asyncio.to_thread(reu_snapshots.diff, args, SIZES.values())
     if name == "dma_trace":
         if args["source"] == "mcp":
             return MACHINE.history.export()
