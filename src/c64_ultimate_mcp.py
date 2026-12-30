@@ -1149,12 +1149,11 @@ async def main():
     logger.info(f"C64 Host: {C64_HOST}")
     logger.info(f"FTP Host: {C64_FTP_HOST}")
     
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-        await app.run(
-            read_stream,
-            write_stream,
-            app.create_initialization_options()
-        )
+    from inspector_server import reader_owner, serve
+    with reader_owner():
+        async with (serve(api_get, api_put),
+                    mcp.server.stdio.stdio_server() as (read_stream, write_stream)):
+            await app.run(read_stream, write_stream, app.create_initialization_options())
 
 
 def cli():

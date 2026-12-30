@@ -24,6 +24,8 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=1.0.0",
+    "starlette>=0.37",
+    "uvicorn>=0.30",
     "httpx>=0.27.0",
     "python-dotenv>=1.0.0",
     "pillow>=10.0.0",
@@ -41,9 +43,10 @@ c64-ultimate-mcp = "c64_ultimate_mcp:cli"
 c64-ultimate-mcp-graphics = "graphics.cli:main"
 
 [tool.setuptools]
-package-dir = {"" = "src"}
-py-modules = ["c64_ultimate_mcp", "assembler", "tokenizer", "reu"]
+package-dir = {"" = "src", c64u_inspector = "inspector"}
+py-modules = ["c64_ultimate_mcp", "assembler", "tokenizer", "reu", "inspector_server"]
 
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["graphics*"]
+packages = ["graphics", "graphics.emitters", "graphics.encoders", "c64u_inspector"]
+
+[tool.setuptools.package-data]
+c64u_inspector = ["index.html"]

@@ -44,6 +44,7 @@ input{font-family:var(--mono);text-transform:uppercase;width:9ch;background:#0c1
 #map{display:grid;grid-template-columns:repeat(17,1fr);gap:3px;padding:16px 18px 15px 12px;max-width:510px;margin:auto}
 .axis{font:11px var(--mono);place-self:center;color:#93a6c5}
 .bank,.swatch{aspect-ratio:1;border-radius:3px;background:#283448;border:none;padding:0;position:relative}
+.unknown{background:repeating-linear-gradient(135deg,#243048,#243048 3px,#182234 3px,#182234 6px)}
 .bank:disabled{background:transparent;border:1px dashed #506079}
 .filled{background:#337d88}.dense{background:#69d4bc}
 .changed{background:#f49770;color:#271b1e}
@@ -55,6 +56,10 @@ input{font-family:var(--mono);text-transform:uppercase;width:9ch;background:#0c1
 .legend span{display:flex;gap:5px;align-items:center}
 .swatch{width:11px}
 #banknote{padding:13px 18px;border-top:1px solid var(--edge);font:12px/1.65 var(--mono);color:#bfcee5}
+#connection{padding:10px 16px;margin:12px 0;border-color:#467f80}
+#connection button{font-size:13px;padding:5px 10px}
+#capture{font:13px var(--mono)}
+#dump.empty{min-height:300px;display:grid;place-items:center;text-align:center;color:var(--muted)}
 #dump{position:relative;padding:12px 16px;overflow-x:auto;font:clamp(12px,1.04vw,14px)/1.5 var(--mono)}
 .line{display:grid;grid-template-columns:8ch repeat(16,minmax(3ch,1fr)) 17ch;align-items:center;min-width:75ch}
 .line:first-child{color:var(--muted);padding-bottom:7px;font-size:inherit}
@@ -92,9 +97,13 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
   <div class="brand" aria-hidden="true"><i></i><i></i><i></i></div>
   <h1>REU memory inspector</h1><span class="tag" id="mode">Sample</span>
   <div class="spacer"></div>
-  <div class="tools"><button id="openRef">Compare image</button><button class="primary" id="open">Open .reu</button></div>
+  <div class="tools"><button id="connect" hidden>Read C64U</button><button id="openRef">Compare image</button><button class="primary" id="open">Open .reu</button></div>
   <input type="file" id="file" accept=".reu" hidden><input type="file" id="ref" accept=".reu" hidden>
 </header>
+<section id="connection" class="row panel" hidden>
+  <strong class="ok">C64U · REU2</strong><span id="capture" role="status"></span><span class="spacer"></span>
+  <button id="refresh">Refresh page</button><button id="cancelRead">Cancel</button><button id="disconnect">Disconnect</button>
+</section>
 <section class="panel source" aria-label="Image details">
   <div><span class="key">Current image</span><b id="filename"></b></div>
   <div><span class="key">Reference</span><b id="baseline"></b></div>
@@ -106,7 +115,8 @@ footer button{background:none;border:none;padding:4px;color:var(--mint)}
   <section class="panel">
     <div class="head row"><h2>Bank map</h2><span id="capacity" class="muted"></span></div>
     <div id="map" role="group" aria-label="Banks in hex. Row is high digit. Use arrows to select a bank."></div>
-    <div class="legend"><span><i class="swatch"></i>All zero</span><span><i class="swatch filled"></i>Nonzero</span><span><i class="swatch dense"></i>≥50% nonzero</span><span><i class="swatch changed"></i>Differs</span></div>
+    <div class="legend" id="density"><span><i class="swatch"></i>All zero</span><span><i class="swatch filled"></i>Nonzero</span><span><i class="swatch dense"></i>≥50% nonzero</span><span><i class="swatch changed"></i>Differs</span></div>
+    <div class="legend" id="liveLegend" hidden>Striped banks are unsampled. Only the selected page is captured.</div>
     <div id="banknote" aria-live="polite"></div>
   </section>
   <section class="panel">
@@ -193,16 +203,39 @@ function demo(){
   for(const i of [0xfffe,0x10000,0x10007,0x20088,0x800820,MAX-1])data[i]^=0xff;
   return {data,ref};
 }
+function validatePage(reply,page){
+  if(reply?.connected!==true || reply.source!=='reader' || !validSize(reply.capacity_bytes) ||
+     page+PAGE>reply.capacity_bytes || reply.address!==hex(page,6) || reply.length!==PAGE ||
+     typeof reply.data!=='string' || !/^[a-fA-F0-9]{512}$/.test(reply.data) ||
+     !Number.isFinite(Date.parse(reply.captured_at)))throw Error('Incomplete or invalid capture');
+  const bytes=Uint8Array.from(reply.data.match(/../g),pair=>parseInt(pair,16));
+  if(crc32(bytes)!==reply.crc32)throw Error('Checksum mismatch');
+  return bytes;
+}
 const $=id=>document.getElementById(id);
 let data,ref,stats,pos=0,sourceName,refName,sample,generation=0;
+const readerAvailable=false;
+let live=false,request=null,capturedPage=-1,expiry=null,staleAt=0;
+const SNAPSHOT_MS=30000;
 const el=(tag,text,css='')=>{
   const node=document.createElement(tag);
   node.textContent=text;
   node.className=css;
   return node;
 };
+function stopRead(){
+  request?.abort();request=null;
+  clearTimeout(expiry);expiry=null;capturedPage=-1;
+}
+function modeControls(){
+  $('connection').hidden=$('liveLegend').hidden=!live;
+  $('density').hidden=live;
+  $('connect').hidden=live||!readerAvailable;
+  $('openRef').disabled=live;
+}
 function install(bytes,reference,name,base,isSample){
   const info=analyze(bytes,reference);
+  stopRead();live=false;modeControls();
   data=bytes;ref=reference;stats=info;sourceName=name;refName=base;sample=isSample;
   $('mode').textContent=sample?'Sample data':'Local file';
   $('filename').textContent=$('filename').title=name;
@@ -212,6 +245,10 @@ function install(bytes,reference,name,base,isSample){
   $('diffs').className=ref?(count?'warn':'ok'):'';
   $('next').disabled=$('prev').disabled=count===0;
   $('clear').disabled=!ref;
+  renderMap();
+  go(stats.first<0?0:stats.first);
+}
+function renderMap(){
   $('capacity').textContent=stats.banks.length+' banks · '+(data.length<1048576?data.length/1024+' KiB':data.length/1048576+' MiB');
   const map=$('map');
   map.replaceChildren(el('span',''));
@@ -219,31 +256,103 @@ function install(bytes,reference,name,base,isSample){
   for(let b=0;b<256;b++){
     if(!(b%16))map.append(el('span',hex(b>>4,1),'axis'));
     const s=stats.banks[b];
-    const cell=el('button','','bank '+(!s?'':s.diff?'changed':s.used>=BANK/2?'dense':s.used?'filled':''));
+    const cell=el('button','','bank '+(!s?'':live?'unknown':s.diff?'changed':s.used>=BANK/2?'dense':s.used?'filled':''));
     cell.disabled=!s;
     cell.tabIndex=-1;
     cell.setAttribute('aria-pressed','false');
-    cell.title='Bank $'+hex(b)+(s?' · '+s.used+' nonzero bytes'+(ref?' · '+s.diff+' different':''):' · unavailable');
+    cell.title='Bank $'+hex(b)+(s?live?' · unsampled bank, select to read one page':' · '+s.used+' nonzero bytes'+(ref?' · '+s.diff+' different':''):' · unavailable');
     cell.setAttribute('aria-label',cell.title);
     cell.id='b'+b;
     cell.onclick=()=>go(b*BANK);
     cell.onkeydown=e=>moveKey(e,b,true);
     map.append(cell);
   }
-  go(stats.first<0?0:stats.first);
 }
-function go(value){
+function emptyPage(status){
+  $('capture').textContent=status;
+  $('dump').className='empty';
+  $('dump').replaceChildren(el('span',status));
+  $('dump').removeAttribute('aria-activedescendant');
+  $('detail').replaceChildren(el('span','No current bytes','muted'));
+  $('banknote').textContent='Bank $'+hex(pos>>16)+' · Unknown';
+  $('pageCrc').textContent='';$('position').textContent='No capture';
+}
+function liveCapacity(size){
+  // Unread memory is never displayed or analyzed as zero-filled RAM.
+  data=new Uint8Array(size);
+  stats={banks:Array.from({length:size/BANK},()=>({}))};
+  renderMap();
+}
+function connectReader(){
+  fileLoad++;live=true;ref=null;sample=false;sourceName='C64U';refName='';
+  modeControls();
+  $('mode').textContent='Hardware';
+  $('filename').textContent=$('filename').title='C64U · REU2';
+  $('baseline').textContent=$('baseline').title='None';
+  $('diffs').textContent='Page capture';$('diffs').className='';
+  $('next').disabled=$('prev').disabled=$('clear').disabled=true;
+  liveCapacity(MAX);
+  $('capacity').textContent='Capacity unknown';
+  pos=0;
+  return readPage();
+}
+async function readPage(){
+  stopRead();
+  const current=new AbortController(),id=++generation,page=pos&~255;
+  request=current;current.page=page;
+  $('cancelRead').disabled=false;$('refresh').disabled=true;
+  selectAddress(pos);
+  emptyPage('Reading '+addr(page)+'…');
+  const timer=setTimeout(()=>current.abort(),35000);
+  try{
+    const response=await fetch('/api/page/'+hex(page,6),{method:'POST',cache:'no-store',
+      signal:current.signal,headers:{'X-REU-Inspector':'1'}});
+    if(!response.ok)throw Error('Reader unavailable');
+    const reply=await response.json();
+    if(!live||current!==request||id!==generation)return;
+    if(current.signal.aborted)throw Error("Timed out");
+    const bytes=validatePage(reply,page);
+    staleAt=Date.parse(reply.captured_at)+SNAPSHOT_MS;
+    if(staleAt<=Date.now()||staleAt>Date.now()+SNAPSHOT_MS+1000)throw Error("Expired");
+    if(data.length!==reply.capacity_bytes)liveCapacity(reply.capacity_bytes);
+    $('capacity').textContent=stats.banks.length+' banks · '+(data.length<1048576?data.length/1024+' KiB':data.length/1048576+' MiB');
+    $('capture').textContent='Captured '+new Date(reply.captured_at).toISOString()+' · 30 s lifetime';
+    data.set(bytes,page);capturedPage=page;
+    expiry=setTimeout(expirePage,Math.max(0,staleAt-Date.now()));
+    go(pos);
+  }catch(error){
+    if(live && current===request)emptyPage(current.signal.aborted?'Timed out · refresh to retry':'Disconnected or invalid capture · check REU2 and refresh');
+  }finally{
+    clearTimeout(timer);
+    if(current===request){
+      request=null;$('cancelRead').disabled=true;$('refresh').disabled=false;
+    }
+  }
+}
+function expirePage(){
+  if(!live||capturedPage===-1)return;
+  stopRead();emptyPage('Capture expired · refresh to read again');
+}
+function selectAddress(value){
   $('message').textContent='';
   const old=$('b'+(pos>>16));
   old.tabIndex=-1;old.setAttribute('aria-pressed','false');
   pos=Math.max(0,Math.min(data.length-1,value));
-  const bank=pos>>16,page=pos&~255,s=stats.banks[bank],selected=$('b'+bank);
+  const bank=pos>>16,page=pos&~255,selected=$('b'+bank);
   selected.tabIndex=0;selected.setAttribute('aria-pressed','true');
   $('addr').value=hex(pos,6);
   $('range').textContent=addr(page)+' – '+addr(page+255);
   $('back').disabled=page===0;
   $('forward').disabled=page+PAGE===data.length;
-  $('banknote').textContent='Bank $'+hex(bank)+' · '+s.used.toLocaleString()+' nonzero bytes'+(ref?' · '+s.diff.toLocaleString()+' different':'');
+}
+function go(value){
+  selectAddress(value);
+  const bank=pos>>16,page=pos&~255,s=stats.banks[bank];
+  if(live && request?.page===page && capturedPage<0)return;
+  if(live && page!==capturedPage)return readPage();
+  if(live && Date.now()>=staleAt)return expirePage();
+  $('dump').className='';
+  $('banknote').textContent=live?'Bank $'+hex(bank)+' · 256 bytes captured': 'Bank $'+hex(bank)+' · '+s.used.toLocaleString()+' nonzero bytes'+(ref?' · '+s.diff.toLocaleString()+' different':'');
   $('pageCrc').textContent='Page CRC32  '+crc32(data.subarray(page,page+PAGE));
   const diff=ref && data[pos]!==ref[pos];
   $('position').textContent='Bank $'+hex(bank)+' / Offset $'+hex(pos&65535,4)+
@@ -309,8 +418,9 @@ function moveKey(e,index,bank=false){
   const b=Math.max(0,Math.min(stats.banks.length-1,index+step));
   go(b*BANK);$('b'+b).focus();
 }
+let fileLoad=0;
 function loadSample(){
-  generation++;
+  fileLoad++;
   const example=demo();
   install(example.data,example.ref,'episode-01.reu','expected.reu',true);
 }
@@ -318,15 +428,15 @@ async function load(input,compare){
   const file=input.files[0];
   input.value='';
   if(!file)return;
-  const id=++generation;
+  const id=++fileLoad;
   try{
     if(!/\.reu$/i.test(file.name)||!validSize(file.size))throw Error('Choose a full .reu image of 128 KiB to 16 MiB, in powers of two.');
     const bytes=new Uint8Array(await file.arrayBuffer());
-    if(id!==generation)return;
+    if(id!==fileLoad)return;
     if(bytes.length!==file.size)throw Error('The file changed during the read. Try again.');
     if(compare)install(data,bytes,sourceName,file.name,sample);
     else install(bytes,null,file.name,'',false);
-  }catch(err){if(id===generation)$('message').textContent=err.message}
+  }catch(err){if(id===fileLoad)$('message').textContent=err.message}
 }
 $('jump').onsubmit=e=>{
   e.preventDefault();
@@ -338,7 +448,15 @@ $('openRef').onclick=()=>$('ref').click();
 $('file').onchange=()=>load($('file'),false);
 $('ref').onchange=()=>load($('ref'),true);
 $('sample').onclick=loadSample;
-$('clear').onclick=()=>{generation++;const keep=pos;install(data,null,sourceName,'',sample);go(keep)};
+$('connect').onclick=connectReader;
+$('refresh').onclick=readPage;
+$('disconnect').onclick=loadSample;
+$('cancelRead').onclick=()=>{
+  stopRead();emptyPage('Cancelled · refresh to retry');
+  $('cancelRead').disabled=true;$('refresh').disabled=false;
+};
+document.onvisibilitychange=()=>{if(Date.now()>=staleAt)expirePage()};
+$('clear').onclick=()=>{fileLoad++;const keep=pos;install(data,null,sourceName,'',sample);go(keep)};
 $('dump').onkeydown=e=>moveKey(e,pos);
 $('encoding').onchange=()=>go(pos);
 $('back').onclick=()=>go(pos-PAGE);
