@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from jsonschema import Draft202012Validator
+
 import reu
 import reu_regions
 from test_reu import FakeReader
@@ -38,6 +40,27 @@ class MapTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SearchTests(unittest.IsolatedAsyncioTestCase):
+    def test_search_tool_schema(self):
+        schema = next(t.inputSchema for t in reu.definitions() if t.name == "reu_search")
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        live = dict(source="reader", format="hex", query="ABCD")
+        image = dict(source="image", image="episode.reu", format="text", query="TEST")
+        for args, limit in [(live, reu.MAX_READ), (image, reu.MAX_SIZE)]:
+            for selection in [dict(address="0", length=limit),
+                              dict(region=dict(CROSS, address="0", length=limit))]:
+                validator.validate({**args, **selection})
+            for invalid in [{}, dict(address="0"), dict(length=3),
+                            dict(region=CROSS, length=1), dict(region=CROSS, address="0"),
+                            dict(region=CROSS, address="0", length=1),
+                            dict(address="0", length=limit+1),
+                            dict(region=dict(CROSS, address="0", length=limit+1))]:
+                self.assertFalse(validator.is_valid({**args, **invalid}), invalid)
+        for invalid in [dict(live, image="episode.reu"), dict(live, query="ABC"),
+                        dict(image, image=""), dict(image, query="A"*257),
+                        dict(live, source="image")]:
+            self.assertFalse(validator.is_valid(dict(invalid, region=CROSS)), invalid)
+
     async def test_map_and_image_search(self):
         mapped = await reu.execute("reu_memory_map", dict(capacity_bytes=131072, regions=[CROSS]), None, None)
         with tempfile.TemporaryDirectory() as tmp:

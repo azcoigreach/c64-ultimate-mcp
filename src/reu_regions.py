@@ -9,13 +9,14 @@ MAX_REGIONS = 256
 MAX_MATCHES = 128
 
 
-def definitions(capacities):
+def definitions(capacities, max_read):
     address = {"type": "string", "pattern": "^[0-9a-fA-F]{1,6}$"}
     length = {"type": "integer", "minimum": 1, "maximum": max(capacities)}
     region = {"type": "object", "properties": {
         "name": {"type": "string", "maxLength": 64, "minLength": 1},
         "address": address, "length": length, "state": {"enum": list(STATES)}},
         "required": ["name", "address", "length", "state"], "additionalProperties": False}
+    live_length = {"maximum": max_read}
     return [
         Tool(name="reu_memory_map", description="Validate named REU regions and summarize allocation. "
              "Optional hex address looks up its region. Gaps are unknown.",
@@ -25,14 +26,28 @@ def definitions(capacities):
                  "address": address}, "required": ["capacity_bytes", "regions"],
                  "additionalProperties": False}),
         Tool(name="reu_search", description="Find overlapping hex or ASCII text matches in an image "
-             "or up to 4096 live bytes. Supply a named region or address and length. "
+             f"or up to {max_read} live bytes. Supply a named region or address and length. "
              "Returns the first 128 absolute offsets and a total.",
              inputSchema={"type": "object", "properties": {
-                 "source": {"enum": ["image", "reader"]}, "image": {"type": "string"},
+                 "source": {"type": "string", "enum": ["image", "reader"]},
+                 "image": {"type": "string", "minLength": 1},
                  "address": address, "length": length, "region": region,
                  "format": {"enum": ["hex", "text"]},
                  "query": {"type": "string", "minLength": 1, "maxLength": 512}},
-                 "required": ["source", "format", "query"], "additionalProperties": False})
+                 "required": ["source", "format", "query"], "additionalProperties": False,
+                 "allOf": [
+                     {"if": {"properties": {"source": {"const": "reader"}}},
+                      "then": {"properties": {
+                          "image": False, "length": live_length,
+                          "region": {"properties": {"length": live_length}}}},
+                      "else": {"required": ["image"]}},
+                     {"if": {"required": ["region"]},
+                      "then": {"properties": {"address": False, "length": False}},
+                      "else": {"required": ["address", "length"]}},
+                     {"if": {"properties": {"format": {"const": "hex"}}},
+                      "then": {"properties": {"query": {"pattern": "^([0-9a-fA-F]{2}){1,256}$"}}},
+                      "else": {"properties": {"query": {"pattern": "^[ -~]{1,256}$"}}}},
+                 ]})
     ]
 
 

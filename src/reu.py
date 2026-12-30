@@ -330,7 +330,7 @@ def definitions():
         tools.append(Tool(name=name, description=description, inputSchema={
             "type": "object", "properties": props, "required": [k for k in props if k != "image"],
             "additionalProperties": False}))
-    return tools + reu_regions.definitions(SIZES.values())
+    return tools + reu_regions.definitions(SIZES.values(), MAX_READ)
 
 
 async def search(args, get, put):
