@@ -42,8 +42,15 @@ jobs:
           tools = {tool.name for tool in asyncio.run(server.list_tools())}
           assert {"dma_trace", "reu_dump", "reu_snapshot", "reu_diff", "reu_watch"} <= tools
           PY
-      - name: Install ca65 and ld65 for the Station 64 fixture
-        run: sudo apt-get update && sudo apt-get install -y cc65
+      - name: Require the assembler, linker and C64 emulator
+        run: |
+          sudo add-apt-repository -y -n multiverse
+          sudo apt-get update
+          sudo apt-get install -y cc65 vice
+          command -v ca65
+          command -v ld65
+          command -v x64sc
+          x64sc -version
       - name: Run Python suite including real loopback and exclusive ownership
         env:
           PYTHONPATH: src
