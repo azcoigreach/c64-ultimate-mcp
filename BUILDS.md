@@ -31,6 +31,8 @@ PR #19 shipped to `dev` as **0.1.19** while Phase 1 was open. Closing Phase 1 ad
 
 PRs #25–27 implemented DMA history, snapshots and live watches under **0.3**. Closing [Phase 3](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/3) advanced the minor version to **0.4**.
 
+PRs #29–31 added assembly checkpoints, Turbo profiling and the Station 64 fixture under **0.4**. Closing [Phase 4](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/4) advanced the minor version to **0.5**.
+
 The MCP initialization response and startup log identify the build. The connected device's REST API has its own version, returned by `get_version`.
 
 ## Releases
