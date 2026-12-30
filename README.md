@@ -2,6 +2,10 @@
 
 Model Context Protocol (MCP) server for developing on the Commodore 64 Ultimate device. This MCP server provides tools for AI assistants to help you program directly on your C64 Ultimate via its REST API, FTP server, and DMA capabilities.
 
+## Development builds
+
+See the [build history and release workflow](BUILDS.md). Start feature branches from `dev` and target `dev` with development pull requests. The MCP handshake reports the server build. The `get_version` tool reports the connected device’s REST API version.
+
 ## REU memory inspector
 
 Open [inspector/index.html](inspector/index.html) from a local checkout to explore a 16 MiB sample or compare two raw REU images offline. On Linux, run `xdg-open inspector/index.html` from the repository root.

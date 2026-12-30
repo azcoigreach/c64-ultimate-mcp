@@ -44,8 +44,8 @@ load_dotenv(os.path.abspath(_env_path), override=False)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c64-ultimate-mcp")
 
-# Server instance
-app = Server("c64-ultimate-mcp")
+__version__ = "0.2.19"
+app = Server("c64-ultimate-mcp", version=__version__)
 
 # Configuration - can be overridden via environment variables
 C64_HOST = os.getenv("C64_ULTIMATE_HOST", "192.168.1.64")
@@ -1124,7 +1124,7 @@ FTP Server: """ + C64_FTP_HOST + """
 
 async def main():
     """Run the MCP server."""
-    logger.info(f"Starting C64 Ultimate MCP Server")
+    logger.info("Starting C64 Ultimate MCP Server %s", __version__)
     logger.info(f"C64 Host: {C64_HOST}")
     logger.info(f"FTP Host: {C64_FTP_HOST}")
     
