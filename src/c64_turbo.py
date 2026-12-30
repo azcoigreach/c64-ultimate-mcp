@@ -200,7 +200,7 @@ async def execute(name, args, get, put):
 async def shutdown(get, put):
     """Reconcile lost replies under the machine lock before restoring speed."""
     original = reu.MACHINE.turbo_original
-    if original is None:
+    if original is None and reu.MACHINE.benchmark_pending is None:
         return
     for attempt in range(3):
         try:
@@ -209,9 +209,14 @@ async def shutdown(get, put):
             break
         except (RuntimeError, OSError) as exc:
             if attempt == 2:
+                if original is None:
+                    raise RuntimeError("Unconfirmed TB01 command. Verify helper completion and "
+                                       "$D031 before restarting the session.") from exc
                 raise RuntimeError(f"Could not confirm idle device. $D031 restoration to ${original:02X} "
                                    "pending. Confirm helper completion before manual recovery.") from exc
             await asyncio.sleep(.1)
+    if original is None:
+        return
     try:
         await restore(reu.Mailbox(get, put, reu.MAX_SIZE))
     except Exception as exc:

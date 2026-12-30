@@ -118,3 +118,20 @@ class TurboTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.writes, writes+[turbo.REG])
         self.assertEqual(self.ram[turbo.REG], 0x8f)
         self.assertIsNone(reu.MACHINE.turbo_original)
+
+    async def test_shutdown_after_standalone_benchmark(self):
+        self.lost = True
+        with self.assertRaises(asyncio.CancelledError):
+            await self.call("benchmark", address="0", length=64, turbo_mhz=[64],
+                            repetitions=1, confirm=True)
+        self.assertIsNone(reu.MACHINE.turbo_original)
+        self.assertIsNotNone(reu.MACHINE.benchmark_pending)
+        writes = self.writes.copy()
+        self.ram[turbo.BOX+5] = 1
+        with self.assertRaisesRegex(RuntimeError, "Unconfirmed TB01"):
+            await turbo.shutdown(self.get, self.put)
+        self.assertIsNotNone(reu.MACHINE.benchmark_pending)
+        self.ram[turbo.BOX+5] = 0
+        await turbo.shutdown(self.get, self.put)
+        reu.MACHINE.require_ready()
+        self.assertEqual(self.writes, writes)
