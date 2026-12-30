@@ -6,6 +6,7 @@ Completed milestone IDs: 1, 2, 3
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.4.31 | [#31](https://github.com/azcoigreach/c64-ultimate-mcp/pull/31) | Station 64 multi-bank transfer fixture, source diagnosis and complete image checks in VICE. |
 | 0.4.30 | [#30](https://github.com/azcoigreach/c64-ultimate-mcp/pull/30) | Opt-in Turbo settings and device-timed CPU, FETCH and COMPARE benchmarks. |
 | 0.4.29 | [#29](https://github.com/azcoigreach/c64-ultimate-mcp/pull/29) | ld65 symbols, inspector source locations and cooperative assembly checkpoints |
 | 0.4.28 | [#28](https://github.com/azcoigreach/c64-ultimate-mcp/pull/28) | [Phase 3](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/3) completed. Verify installed tools, browser replay and hardware cleanup. |
