@@ -2,10 +2,11 @@
 
 The project baseline is **0.1**. Each completed GitHub milestone advances the minor version once. Starting a feature or opening a PR changes only the build number. The build number is the GitHub PR number.
 
-Completed milestone IDs: 1, 2
+Completed milestone IDs: 1, 2, 3
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.4.28 | [#28](https://github.com/azcoigreach/c64-ultimate-mcp/pull/28) | [Phase 3](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/3) completed. Verify installed tools, browser replay and hardware cleanup. |
 | 0.3.27 | [#27](https://github.com/azcoigreach/c64-ultimate-mcp/pull/27) | Bounded REU watches, timestamped changes, gaps and inspector controls |
 | 0.3.26 | [#26](https://github.com/azcoigreach/c64-ultimate-mcp/pull/26) | Repeatable REU captures, protected baselines and bank-aware differences |
 | 0.3.25 | [#25](https://github.com/azcoigreach/c64-ultimate-mcp/pull/25) | DMA history, 6502 ring buffer, trace export and inspector replay |
