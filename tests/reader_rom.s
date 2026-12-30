@@ -68,6 +68,9 @@ getin:
     lda $c000
     cmp #'R'
     bne fail
+.ifdef READBACK
+    jmp readback
+.endif
     lda $c005
     ora $c00c
     bne fail
@@ -124,6 +127,9 @@ send:
     sta $c005
     lda #0
     rts
+.ifdef READBACK
+.include "readback.inc"
+.endif
 reader:
     .incbin "reader.prg", 2
     .res $ffd2-*, $ea

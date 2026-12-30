@@ -118,6 +118,12 @@ node tests/inspector.test.cjs
 python3 test_basic_workflow.py
 ```
 
-The assembly test needs ca65 and ld65. Emulation additionally needs x64sc. Check the test output for skips. VICE uses an isolated test ROM from [reader_rom.s](../tests/reader_rom.s) and a synthetic REU image. It checks FETCH, the diagnostic on 16 MiB and a deliberate alias on 8 MiB, then compares each entire image with its original. The simulated speed register is ordinary RAM. The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the inspector model and script syntax. Visual checks are separate.
+The assembly test needs ca65 and ld65. Emulation additionally needs x64sc. Check the test output for skips. VICE uses an isolated test ROM from [reader_rom.s](../tests/reader_rom.s) and a synthetic REU image. It checks FETCH, the diagnostic on 16 MiB and a deliberate alias on 8 MiB, then compares each entire image with its original. The simulated speed register is ordinary RAM.
+
+The [interactive VICE test](../tests/readback.inc) drives the same mailbox as Python. It writes across `$00FFFF`, stages deliberately wrong bytes, and requires both a COMPARE mismatch and the actual REU bytes returned by FETCH. It checks the IRQ mask after each command, restores the original pair, clears the transfer buffer and fetches again. The test harness compares the complete image on exit. A separate Python test injects a corrupt readback after a successful hardware comparison and requires `verified: false` with a mismatch at `$010000`.
+
+The helper performs the DMA operations. During a normal write the host checks the fetched bytes against the requested payload. During a temporary test the helper verifies restoration with hardware COMPARE before acknowledging. Python then reads the original interval and guards independently. A late acknowledgment after a disconnect confirms command completion only.
+
+The Python protocol tests inject stale data, failed staging, lost replies, restoration failures and competing requests. Node tests exercise the inspector model and script syntax. Visual checks are separate.
 
 [Live browser inspection](https://github.com/azcoigreach/c64-ultimate-mcp/issues/11) remains a Phase 2 task.

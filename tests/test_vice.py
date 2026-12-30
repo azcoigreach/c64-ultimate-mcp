@@ -15,6 +15,9 @@ class EmulatedDMA(unittest.TestCase):
     def test_fetch(self):
         self.run_image([])
 
+    def test_interactive_write_compare_and_restore(self):
+        self.run_image(["-D", "READBACK"])
+
     def test_scratch_diagnostic(self):
         self.run_image(["-D", "SELFTEST", "-D", "SIM"])
 
