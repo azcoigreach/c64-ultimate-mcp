@@ -74,8 +74,39 @@ async def set_verified(box, value):
 class Pending:
     target: bytes
     original: int
+    previous: int
+    staged: bool = True
+    rolling_back: bool = False
+
+    async def check_stage(self, box, token):
+        expected = bytes([0, token]) + self.target[1:] + bytes([self.previous])
+        first = await box.read(BOX, 13)
+        if first[:4] != b"TB01" or first[5:] != expected or await register(box) != self.original:
+            raise RuntimeError("TB01 staging or speed changed")
+        for _ in range(4):
+            await asyncio.sleep(.03)
+            fresh = await box.read(BOX, 13)
+            if fresh[:4] != b"TB01" or fresh[5:] != expected:
+                raise RuntimeError("TB01 changed ownership")
+            if fresh[4] != first[4]:
+                return
+        raise RuntimeError("TB01 heartbeat stopped")
+
+    async def rollback_token(self, box):
+        if not self.staged:
+            raise RuntimeError("Cannot roll back a published TB01 command")
+        if self.rolling_back and (await box.read(BOX+6, 1))[0] == self.previous:
+            return  # confirm() verifies the full restored header below
+        await self.check_stage(box, self.target[0])
+        self.rolling_back = True
+        await box.send(BOX+6, bytes([self.previous]))
 
     async def confirm(self, box):
+        if self.staged:
+            if not self.rolling_back:
+                raise RuntimeError("Unissued TB01 token. Use reu_detect with rollback_staged_token=true.")
+            await self.check_stage(box, self.previous)
+            return
         raw = await box.read(BOX, 32)
         if (raw[:4] != b"TB01" or raw[5] or raw[6:12] != self.target
                 or raw[12] != self.target[0] or raw[15:17] != bytes([self.original])*2
@@ -100,13 +131,14 @@ async def sample(box, original, speed, offset, length, video):
         raise RuntimeError("TB01 heartbeat stopped")
     index = SPEEDS.index(speed) | (original & 0x80)
     target = bytes([(first[12]+1) % 256, index]) + offset.to_bytes(3, "little") + bytes([length % 256])
+    pending = Pending(target, original, first[12])
+    reu.MACHINE.benchmark_pending = pending
     await box.send(BOX+6, target)
     staged = await box.read(BOX, 13)
     if (staged[:4] != b"TB01" or staged[5:] != b"\0"+target+first[12:13]
             or await register(box) != original):
         raise RuntimeError("TB01 staging or speed changed")
-    pending = Pending(target, original)
-    reu.MACHINE.benchmark_pending = pending
+    pending.staged = False
     await box.send(BOX+5, b"\x01")
     for _ in range(40):
         ready = await box.read(BOX, 13)
@@ -162,7 +194,9 @@ async def restore(box):
     original = reu.MACHINE.turbo_original
     if original is None:
         raise ValueError("No temporary speed to restore")
+    reu.MACHINE.turbo_restore_pending = True
     await set_verified(box, original)
+    reu.MACHINE.turbo_restore_pending = False
     reu.MACHINE.turbo_original = None
     return original
 
@@ -172,6 +206,8 @@ async def execute(name, args, get, put):
     box = reu.Mailbox(get, put, reu.MAX_SIZE)
     if name != "turbo_get" and (os.getenv("C64_TURBO") != "1" or args.get("confirm") is not True):
         raise ValueError("Requires C64_TURBO=1 and confirm=true")
+    restoring = (name == "turbo_set" and args.get("restore") is True and "mhz" not in args)
+    reu.MACHINE.require_ready(restoring_speed=restoring)
     info = settings(await get("/v1/configs/U64%20Specific%20Settings"))
     original = await register(box)
     info.update(register=f"{original:02X}", selected_mhz=SPEEDS[original & 15],
@@ -188,8 +224,10 @@ async def execute(name, args, get, put):
     value = (original & 128) | SPEEDS.index(args["mhz"])
     if reu.MACHINE.turbo_original is None:
         reu.MACHINE.turbo_original = original
+    reu.MACHINE.turbo_restore_pending = True
     try:
         await set_verified(box, value)
+        reu.MACHINE.turbo_restore_pending = False
     except BaseException:
         await restore(box)
         raise
@@ -205,7 +243,7 @@ async def shutdown(get, put):
     for attempt in range(3):
         try:
             await reu.MACHINE.reconcile(get)
-            reu.MACHINE.require_ready()
+            reu.MACHINE.require_ready(restoring_speed=original is not None)
             break
         except (RuntimeError, OSError) as exc:
             if attempt == 2:

@@ -136,3 +136,26 @@ class Checkpoints(unittest.IsolatedAsyncioTestCase):
             box[8] = 2  # bp_tick falls through to bp_detach after eight wraps.
             self.assertEqual((await asm_debug.checkpoint(status, read, send))["state"], "detached")
             reu.MACHINE.require_ready()
+
+    async def test_lost_sequence_write_waits_for_timeout(self):
+        box = bytearray.fromhex("42503031ca6500010101003412000000")
+
+        async def read(addr, length):
+            return bytes(box)
+
+        async def send(addr, data):
+            self.assertEqual(addr, asm_debug.MAILBOX+13)
+            box[13:15] = data
+            raise ConnectionError
+
+        with patch.object(reu, "MACHINE", reu.MachineSession()):
+            args = dict(action="detach", build="CA650001", confirm=True, sequence=1)
+            with self.assertRaises(ConnectionError):
+                await asm_debug.checkpoint(args, read, send)
+            with self.assertRaisesRegex(RuntimeError, "blocked"):
+                reu.MACHINE.require_ready()
+            status = dict(action="status", build=args["build"])
+            self.assertEqual((await asm_debug.checkpoint(status, read, send))["pending"], "staging")
+            box[8] = 2
+            self.assertEqual((await asm_debug.checkpoint(status, read, send))["state"], "detached")
+            reu.MACHINE.require_ready()

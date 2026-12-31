@@ -42,3 +42,9 @@ On a PAL C64U with badline timing enabled and 64 MHz configured, launching the P
 | 64 | 62.326 | 63, 65 | 63, 64 |
 
 The test bridge took 3.93–4.07 seconds per sample including host overhead. These two observations per mode are a functional check only. After Q, the operator verified BASIC READY, $0F and all saved scratch bytes. REU data was read only.
+
+## Interrupted setup
+
+If a temporary change and its rollback both fail, the MCP blocks mutations until a confirmed `turbo_set` with `{"restore":true,"confirm":true}` reads back the original register. The server also attempts this on orderly shutdown. Keep register mode enabled and record the initial value separately.
+
+A lost TB01 staging reply blocks subsequent commands. Check with `reu_detect`. For an **unissued** TB01 token only, stop other clients, leave the helper running, and use `reu_detect` with `{"rollback_staged_token":true}` and `C64_TURBO=1`. It checks the staged request, previous acknowledgement, heartbeat and speed before restoring $C506 alone. It verifies the idle header and speed again before releasing the block. After a lost rollback reply, first retry the read-only check. Never replay uncertain DMA. If the exact staged request is absent, preserve the state for manual inspection.

@@ -135,3 +135,69 @@ class TurboTests(IsolatedAsyncioTestCase):
         await turbo.shutdown(self.get, self.put)
         reu.MACHINE.require_ready()
         self.assertEqual(self.writes, writes)
+
+    async def test_staging_failure_requires_explicit_verified_rollback(self):
+        async def lost(path, **params):
+            await self.put(path, **params)
+            raise asyncio.CancelledError
+
+        opts = dict(address="0", length=32, turbo_mhz=[8], repetitions=1, confirm=True)
+        with self.assertRaises(asyncio.CancelledError):
+            await turbo.execute("benchmark", opts, self.get, lost)
+        with self.assertRaisesRegex(RuntimeError, "Unconfirmed"):
+            reu.MACHINE.require_ready()
+        with self.assertRaisesRegex(RuntimeError, "Unissued"):
+            await reu.execute("reu_detect", {}, self.get, self.put)
+        rollback = dict(rollback_staged_token=True)
+        with patch.dict(os.environ, C64_TURBO="0"), self.assertRaises(ValueError):
+            await reu.execute("reu_detect", rollback, self.get, self.put)
+        for pos in (0xc500, 0xc505, 0xc506, 0xc508, 0xc50c, 0xd031):
+            self.ram[pos] ^= 1
+            with self.assertRaises(RuntimeError):
+                await reu.execute("reu_detect", rollback, self.get, self.put)
+            self.ram[pos] ^= 1
+        self.assertEqual(self.writes, [turbo.BOX+6])
+        with self.assertRaises(asyncio.CancelledError):
+            await reu.execute("reu_detect", rollback, self.get, lost)
+        with self.assertRaises(RuntimeError):
+            reu.MACHINE.require_ready()
+        result = await reu.execute("reu_detect", {}, self.get, self.put)
+        self.assertTrue(result["staging_cleared"])
+        reu.MACHINE.require_ready()
+        self.assertEqual(self.writes, [turbo.BOX+6]*2)
+        self.assertEqual(self.ram[0xc506], self.ram[0xc50c])
+        self.assertEqual((await self.call("benchmark", **opts))["errors"], 0)
+
+    async def test_failed_set_and_rollback_allow_only_verified_restore(self):
+        import c64_ultimate_mcp as server
+
+        async def double_failure(path, **params):
+            if not self.writes:
+                await self.put(path, **params)
+            raise ConnectionError
+
+        with self.assertRaises(ConnectionError):
+            await turbo.execute("turbo_set", dict(confirm=True, mhz=1), self.get, double_failure)
+        self.assertEqual(self.ram[turbo.REG], 0x80)
+        with self.assertRaisesRegex(RuntimeError, "blocked"):
+            reu.MACHINE.require_ready()
+        with patch.object(server, "api_get", self.get), patch.object(server, "api_put", self.put):
+            for name, args in [("reset_machine", {}), ("turbo_set", dict(mhz=8, confirm=True)),
+                               ("turbo_set", dict(restore=True, confirm=False))]:
+                self.assertIn("blocked", (await server.call_tool(name, args))[0].text)
+            self.assertEqual(self.writes, [turbo.REG])
+            await server.call_tool("turbo_set", dict(restore=True, confirm=True))
+        self.assertEqual(self.ram[turbo.REG], 0x8f)
+        reu.MACHINE.require_ready()
+        self.assertIsNone(reu.MACHINE.turbo_original)
+
+    async def test_shutdown_retries_failed_restore(self):
+        await self.call("turbo_set", mhz=1, confirm=True)
+        self.fail = True
+        with self.assertRaises(ConnectionError):
+            await self.call("turbo_set", restore=True, confirm=True)
+        with self.assertRaises(RuntimeError):
+            reu.MACHINE.require_ready()
+        await turbo.shutdown(self.get, self.put)
+        self.assertEqual(self.ram[turbo.REG], 0x8f)
+        reu.MACHINE.require_ready()
