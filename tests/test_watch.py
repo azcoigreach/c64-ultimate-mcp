@@ -234,7 +234,16 @@ class WatchTests(unittest.IsolatedAsyncioTestCase):
                 if failure == "before_write":
                     with self.assertRaisesRegex(RuntimeError, "blocked"):
                         await reu.MACHINE.reconcile(fake.get)
-                    fake.box[6] = fake.box[7]  # Simulate recovery outside the MCP.
+                    async def lose_rollback(path, **params):
+                        await fake.put(path, **params)
+                        raise ConnectionError
+
+                    with self.assertRaises(ConnectionError):
+                        await reu.execute("reu_detect", {"rollback_staged_token": True},
+                                          fake.get, lose_rollback)
+                    with self.assertRaisesRegex(RuntimeError, "blocked"):
+                        reu.MACHINE.require_ready()
+                    sent.append(6)
                 fake.box[8] ^= 1
                 with self.assertRaisesRegex(RuntimeError, "blocked"):
                     await reu.MACHINE.reconcile(fake.get)

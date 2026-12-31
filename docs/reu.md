@@ -175,6 +175,11 @@ With Chrome and Node.js installed, run the browser checks from the repository ro
 npx --yes --package=@web/test-runner@0.18.3 web-test-runner tests/inspector.browser.js
 ```
 
+## Interrupted staging
+
 A lost request-token write is tracked even before a command is published. The MCP requires the original idle tokens, target and status before it releases that block. After publication, the block stays active through buffer readback and a final header check. Recovery confirms that the command completed and the buffer is readable under the same header. Verify the actual REU data separately after any interrupted write. A recovery check never replays a write.
 
 The staging interlock starts before the first payload or target write. After a lost payload reply, recovery also requires the sent prefix to match under the original header. After a lost target reply, it requires the intended address and length. A mismatch requires inspection of scratch RAM before recovery.
+
+
+If the request token is staged but the command was never issued, first stop other clients and use the default read-only `reu_detect`. If the tokens still differ, call `reu_detect` with `{"rollback_staged_token":true}` on the same server with the dedicated reader enabled. This requires the exact outstanding token, an idle command byte, matching target, previous acknowledgment and status, and a moving heartbeat. It restores only $C006 and checks idle state again. It never sends a DMA command. A changed header or lost response keeps the interlock. Check again without the flag before any further recovery. `staging_cleared` indicates that no transfer was issued.

@@ -559,7 +559,23 @@ class InterruptedMailbox(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn(5, sent)
                         with self.assertRaisesRegex(RuntimeError, "blocked"):
                             await reu.MACHINE.reconcile(fake.get)
-                        fake.box[6] = fake.box[7]
+                        rollback = {"rollback_staged_token": True}
+                        for field in (5, 6, 7, 8, 11, 12):
+                            fake.box[field] ^= 2
+                            with self.assertRaises(RuntimeError):
+                                await reu.execute("reu_detect", rollback, fake.get, fake.put)
+                            fake.box[field] ^= 2
+                        fake.mode = "stale"
+                        with self.assertRaises(RuntimeError):
+                            await reu.execute("reu_detect", rollback, fake.get, fake.put)
+                        fake.mode = "ok"
+                        self.assertEqual(fake.writes, sent)
+                        recovered = await reu.execute("reu_detect", rollback, fake.get, fake.put)
+                        self.assertTrue(recovered["staging_cleared"])
+                        self.assertEqual(fake.writes, sent + [6])
+                        self.assertEqual(fake.box[6], fake.box[7])
+                        reu.MACHINE.require_ready()
+                        continue
                     else:
                         self.assertIn(5, sent)
                         with self.assertRaises(ConnectionError):
