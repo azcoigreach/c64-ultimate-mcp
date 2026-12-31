@@ -164,3 +164,81 @@ class WatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.pool.active)
         self.assertIsNotNone(reu.MACHINE.pending)
         self.assertTrue(await reu.MACHINE.reconcile(self.fake.get))
+
+    async def test_interruption_during_heartbeat_or_staging_never_publishes(self):
+        for action in ("pause", "stop"):
+            for boundary in ("heartbeat", "target", "token"):
+                with self.subTest(action=action, boundary=boundary):
+                    token = await self.start()
+                    fake = FakeReader()
+                    prior = reu.MACHINE.history.export()
+
+                    async def get(path, **params):
+                        reply = await fake.get(path, **params)
+                        if boundary == "heartbeat" and fake.box[4] == 1:
+                            await self.call(action, id=token)
+                        return reply
+
+                    async def put(path, address, data):
+                        reply = await fake.put(path, address, data)
+                        if len(fake.writes) == 1 and boundary == "target":
+                            await self.call(action, id=token)
+                        if len(fake.writes) == 2 and boundary == "token":
+                            await self.call(action, id=token)
+                        return reply
+
+                    result = await reu.execute("reu_watch", dict(action="next", id=token), get, put)
+                    self.assertEqual(result["state"], "paused" if action == "pause" else "stopped")
+                    self.assertNotIn(5, fake.writes)
+                    self.assertIsNone(reu.MACHINE.pending)
+                    self.assertEqual(reu.MACHINE.history.export(), prior)
+                    self.assertEqual(fake.box[6], fake.box[7])
+                    # A subsequent unrelated request must still work.
+                    block = await reu.execute("reu_read", dict(source="reader", address="0", length=1),
+                                              fake.get, fake.put)
+                    self.assertEqual(block["data"], "00")
+                    if action == "pause":
+                        await self.call("stop", id=token)
+
+    async def test_lost_rollback_requires_matching_idle_header(self):
+        for failure in ("before_write", "after_write", "readback", "cancel"):
+            with self.subTest(failure=failure):
+                token = await self.start()
+                fake = FakeReader()
+                fake.box[12] = 1  # A previous comparison mismatch is a valid idle state.
+
+                async def put(path, address, data):
+                    rollback = len(fake.writes) == 2
+                    if rollback and failure == "before_write":
+                        raise ConnectionError
+                    result = await fake.put(path, address, data)
+                    if rollback and failure == "after_write":
+                        raise ConnectionError
+                    if rollback and failure == "cancel":
+                        raise asyncio.CancelledError
+                    if len(fake.writes) == 2:
+                        await self.call("stop", id=token)
+                    return result
+
+                async def get(path, **params):
+                    if len(fake.writes) == 3 and failure == "readback":
+                        raise ConnectionError
+                    return await fake.get(path, **params)
+
+                with self.assertRaises(asyncio.CancelledError if failure == "cancel" else ConnectionError):
+                    await reu.execute("reu_watch", dict(action="next", id=token), get, put)
+                with self.assertRaisesRegex(RuntimeError, "blocked"):
+                    reu.MACHINE.require_ready()
+                self.assertNotIn(5, fake.writes)
+                sent = fake.writes.copy()
+                if failure == "before_write":
+                    with self.assertRaisesRegex(RuntimeError, "blocked"):
+                        await reu.MACHINE.reconcile(fake.get)
+                    fake.box[6] = fake.box[7]  # Simulate recovery outside the MCP.
+                fake.box[8] ^= 1
+                with self.assertRaisesRegex(RuntimeError, "blocked"):
+                    await reu.MACHINE.reconcile(fake.get)
+                fake.box[8] ^= 1
+                self.assertTrue(await reu.MACHINE.reconcile(fake.get))
+                reu.MACHINE.require_ready()
+                self.assertEqual(fake.writes, sent)

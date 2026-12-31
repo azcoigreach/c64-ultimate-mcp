@@ -66,6 +66,8 @@ Pass its returned ID to the same tool with `{"action":"next","id":"…"}` for ea
 
 All reads use the same device lock and REU2 interlock as `reu_read`. Pausing or stopping prevents future reads. Work already issued to the C64 can finish. If a disconnect interrupts an issued command, use `reu_detect` to confirm completion before restarting. Keep the helper running. Keep other DMA users stopped. The process lock cannot coordinate independent clients.
 
+If a watch ends during staging, the host cancels the unissued token and verifies the idle header. A lost rollback reply blocks device operations. `reu_detect` checks the original idle tokens, target, prior status and heartbeat without writing or replaying a command. If the helper remains staged, follow the [reader recovery procedure](reu.md) before reusing scratch memory.
+
 ## Physical check on a 16 MiB C64U
 
 The Phase 3 check used the traced REU2 helper, $D031 set to $0F and the Python operations forwarded through the existing device connection. A pair of two-pass snapshots bookended a two-sample watch of 32 bytes at $00FFF0. Both snapshots and both samples returned CRC32 `1FD72DE5`. The diff reported zero changed bytes. The two logs agreed on all six FETCH operations, including sequence, addresses, direction and length. The assembly ring dropped none.
