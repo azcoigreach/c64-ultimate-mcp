@@ -140,6 +140,8 @@ class PendingStage:
         expected = self.idle_fields[:1] + bytes([self.token]) + self.idle_fields[2:]
         if raw[5:] != expected or raw[5] != 0 or raw[6] == raw[7]:
             raise RuntimeError("Staged request changed. Refusing rollback.")
+        if self.payload and await box.readback(raw, len(self.payload)) != self.payload:
+            raise RuntimeError("Staged payload changed. Refusing rollback.")
         await box.heartbeat(raw)
         # Restore only req to its previous acknowledged value. The caller
         # rechecks the full idle header and heartbeat before clearing pending.
@@ -306,7 +308,7 @@ class Mailbox:
         token = (fresh[7] + 1) & 255
         target = start.to_bytes(3, "little") + bytes([size % PAGE])
         # Hold the interlock across the target PUT as well as token staging.
-        self.pending = PendingStage(fresh[5:8] + target + fresh[12:])
+        self.pending = PendingStage(fresh[5:8] + target + fresh[12:], payload or b"")
         await self.send(BOX + 8, target)
         if self.watch_inactive():
             self.pending.check_completion(await self.header())

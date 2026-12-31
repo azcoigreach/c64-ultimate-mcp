@@ -565,6 +565,11 @@ class InterruptedMailbox(unittest.IsolatedAsyncioTestCase):
                             with self.assertRaises(RuntimeError):
                                 await reu.execute("reu_detect", rollback, fake.get, fake.put)
                             fake.box[field] ^= 2
+                        if tool == "reu_write":
+                            fake.page[0] ^= 1
+                            with self.assertRaisesRegex(RuntimeError, "payload changed"):
+                                await reu.execute("reu_detect", rollback, fake.get, fake.put)
+                            fake.page[0] ^= 1
                         fake.mode = "stale"
                         with self.assertRaises(RuntimeError):
                             await reu.execute("reu_detect", rollback, fake.get, fake.put)
@@ -604,6 +609,10 @@ class InterruptedMailbox(unittest.IsolatedAsyncioTestCase):
                     reu.MACHINE.require_ready()
                 self.assertNotIn("C005", transmissions)
                 if address == "C008":
+                    fake.page[255] ^= 1
+                    with self.assertRaisesRegex(RuntimeError, "blocked"):
+                        await reu.MACHINE.reconcile(fake.get)
+                    fake.page[255] ^= 1
                     data, index = fake.box, 8
                 else:
                     data, index = fake.page, int(address, 16) - reu.BUFFER
