@@ -126,7 +126,7 @@ class PendingStage:
             self.restore_failed = True
             raise dma_trace.TerminalFailure("RESTORE FAILED. Preserve the backup at $C200.")
         if header[5:] != self.idle_fields:
-            raise RuntimeError("Unconfirmed watch staging rollback")
+            raise RuntimeError("Unconfirmed REU token rollback")
 
 
 @dataclass
@@ -134,12 +134,15 @@ class MachineSession:
     """The hardware can outlive its caller. Access pending only under lock."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     pending: PendingCommand | PendingStage | None = None
+    checkpoint_pending: object | None = None
     benchmark_pending: object | None = None
     turbo_original: int | None = None
     watches: reu_watch.Watches = field(default_factory=reu_watch.Watches)
     history: dma_trace.History = field(default_factory=dma_trace.History)
 
     def require_ready(self):
+        if self.checkpoint_pending is not None:
+            raise RuntimeError("Device blocked by unconfirmed BP01 action. Check debug_checkpoint status.")
         if self.benchmark_pending is not None:
             raise RuntimeError("Unconfirmed TB01 command. Check with reu_detect before retrying.")
         if self.pending is not None:
@@ -149,6 +152,10 @@ class MachineSession:
                                "Use reu_detect to check completion before retrying.")
 
     async def reconcile(self, get):
+        if self.checkpoint_pending is not None:
+            await self.checkpoint_pending.confirm(Mailbox(get, None, MAX_SIZE).read)
+            self.checkpoint_pending = None
+            return True
         if self.benchmark_pending is not None:
             await self.benchmark_pending.confirm(Mailbox(get, None, MAX_SIZE))
             self.benchmark_pending = None
@@ -159,7 +166,12 @@ class MachineSession:
             self.require_ready()
         # Read only. Never resend an ambiguous command or trust an idle flag alone.
         try:
-            await Mailbox(get, None, MAX_SIZE).idle(self.pending)
+            box = Mailbox(get, None, MAX_SIZE)
+            ready = await box.idle(self.pending)
+            if isinstance(self.pending, PendingCommand):
+                # Confirm the buffer is readable under the same completion.
+                # This never declares a lost transfer's original payload verified.
+                await box.readback(ready, self.pending.target[3] or PAGE)
         except RuntimeError as exc:
             if self.pending.restore_failed:
                 self.require_ready()
@@ -262,10 +274,8 @@ class Mailbox:
         await self.send(BOX + 8, target)
         if self.watch_inactive():
             raise dma_trace.NotIssued
-        if self.subscription is not None:
-            # Hold a read-only recovery record across token staging, rollback
-            # and verification, including cancellation or loss of either reply.
-            self.pending = PendingStage(fresh[5:8] + target + fresh[12:])
+        # A lost token reply can strand any caller, including a plain read.
+        self.pending = PendingStage(fresh[5:8] + target + fresh[12:])
         await self.send(BOX + 6, bytes([token]))
         staged = await self.header()
         if staged[5:12] != bytes([0, token, fresh[7]]) + target:
@@ -295,11 +305,15 @@ class Mailbox:
         else:
             raise TimeoutError("REU helper timed out")
         status = self.pending.check_completion(ready)
+        data = await self.readback(ready, size)
         self.pending = None
+        return data, status
+
+    async def readback(self, ready, size):
         data = await self.read(BUFFER, size)
         if (await self.header())[5:] != ready[5:]:
             raise RuntimeError("Helper changed during data transfer")
-        return data, status
+        return data
 
     async def fetch(self, start, length, expected=None):
         result = bytearray()

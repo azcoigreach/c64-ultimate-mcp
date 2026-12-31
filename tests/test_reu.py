@@ -519,3 +519,51 @@ class MachineSession(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("blocked", json.loads(result[0].text)["errors"][0])
             get.assert_awaited_once()
             put.assert_not_awaited()
+
+
+@patch.dict(os.environ, {"C64_REU_READER": "1", "C64_REU_WRITE_RANGE": "000000-00FFFF"})
+class InterruptedMailbox(unittest.IsolatedAsyncioTestCase):
+    async def test_lost_staged_token_and_readback(self):
+        for tool, fields in [("reu_read", dict(length=1)),
+                             ("reu_write", dict(data="aa", confirm_write=True))]:
+            for failure in ("token", "readback", "header"):
+                with self.subTest(tool=tool, failure=failure), patch.object(
+                        reu, "MACHINE", reu.MachineSession()):
+                    fake = FakeReader()
+                    readback = False
+
+                    async def put(path, **kwargs):
+                        response = await fake.put(path, **kwargs)
+                        if failure == "token" and kwargs["address"] == "C006":
+                            raise asyncio.CancelledError
+                        return response
+
+                    async def get(path, **kwargs):
+                        nonlocal readback
+                        if 5 in fake.writes:
+                            if kwargs["address"] == "C100":
+                                readback = True
+                                if failure == "readback":
+                                    raise ConnectionError
+                            elif readback and failure == "header":
+                                raise ConnectionError
+                        return await fake.get(path, **kwargs)
+
+                    args = dict(source="reader", address="FF", **fields)
+                    with self.assertRaises(asyncio.CancelledError if failure == "token" else ConnectionError):
+                        await reu.execute(tool, args, get, put)
+                    with self.assertRaisesRegex(RuntimeError, "blocked"):
+                        reu.MACHINE.require_ready()
+                    sent = fake.writes.copy()
+                    if failure == "token":
+                        self.assertNotIn(5, sent)
+                        with self.assertRaisesRegex(RuntimeError, "blocked"):
+                            await reu.MACHINE.reconcile(fake.get)
+                        fake.box[6] = fake.box[7]
+                    else:
+                        self.assertIn(5, sent)
+                        with self.assertRaises(ConnectionError):
+                            await reu.MACHINE.reconcile(get)
+                    self.assertTrue(await reu.MACHINE.reconcile(fake.get))
+                    self.assertEqual(sent, fake.writes)
+                    reu.MACHINE.require_ready()

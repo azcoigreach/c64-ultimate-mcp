@@ -174,3 +174,5 @@ With Chrome and Node.js installed, run the browser checks from the repository ro
 ```sh
 npx --yes --package=@web/test-runner@0.18.3 web-test-runner tests/inspector.browser.js
 ```
+
+A lost request-token write is tracked even before a command is published. The MCP requires the original idle tokens, target and status before it releases that block. After publication, the block stays active through buffer readback and a final header check. Recovery confirms that the command completed and the buffer is readable under the same header. Verify the actual REU data separately after any interrupted write. A recovery check never replays a write.

@@ -32,6 +32,9 @@ dependencies = [
     "c64img>=3.5",
 ]
 
+[project.optional-dependencies]
+test = ["jsonschema>=4.18,<5"]
+
 [project.urls]
 Homepage = "https://github.com/azcoigreach/c64-ultimate-mcp"
 Documentation = "https://github.com/azcoigreach/c64-ultimate-mcp#readme"

@@ -1,5 +1,6 @@
 """Offline ld65 lookups and the opt-in cooperative BP01 checkpoint protocol."""
 import asyncio
+from dataclasses import dataclass
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -7,6 +8,8 @@ import re
 import shlex
 
 from mcp.types import Tool
+
+import reu
 
 MAILBOX = 0xC400
 LIMIT = 1024
@@ -144,6 +147,38 @@ def symbols(args):
     return dict(format="LDS1", space=space, sha256=fingerprint, matches=hits)
 
 
+async def checkpoint_status(read, build):
+    raw = await read(MAILBOX, 16)
+    if raw[:4] != b"BP01" or raw[4:8].hex() != build.lower():
+        raise RuntimeError("Missing checkpoint or stale build")
+    if raw[8] > 2:
+        raise RuntimeError("Invalid checkpoint state")
+    return dict(build=raw[4:8].hex().upper(), state=("running", "paused", "detached")[raw[8]],
+                sequence=int.from_bytes(raw[9:11], "little"),
+                address=f"{int.from_bytes(raw[11:13], 'little'):04X}", space="c64")
+
+
+@dataclass(frozen=True)
+class PendingCheckpoint:
+    build: str
+    action: str
+    sequence: int
+    address: str
+
+    def completed(self, status):
+        if status["build"] != self.build:
+            return False
+        if status["sequence"] == self.sequence and status["address"] == self.address:
+            return (status["state"] == "detached" or
+                    (self.action == "resume" and status["state"] == "running"))
+        # BP01 sequences increase monotonically until detach.
+        return self.action == "resume" and status["sequence"] > self.sequence
+
+    async def confirm(self, read):
+        if not self.completed(await checkpoint_status(read, self.build)):
+            raise RuntimeError("BP01 action still pending. Keep the helper running.")
+
+
 async def checkpoint(args, read, send):
     if os.getenv("C64_DEBUG") != "1":
         raise ValueError("Enable C64_DEBUG=1 for an instrumented build")
@@ -151,31 +186,30 @@ async def checkpoint(args, read, send):
     if action not in ("status", "resume", "detach"):
         raise ValueError("Unknown checkpoint action")
 
-    async def status():
-        raw = await read(MAILBOX, 16)
-        if raw[:4] != b"BP01" or raw[4:8].hex() != args["build"].lower():
-            raise RuntimeError("Missing checkpoint or stale build")
-        if raw[8] > 2:
-            raise RuntimeError("Invalid checkpoint state")
-        return dict(build=raw[4:8].hex().upper(), state=("running", "paused", "detached")[raw[8]],
-                    sequence=int.from_bytes(raw[9:11], "little"),
-                    address=f"{int.from_bytes(raw[11:13], 'little'):04X}", space="c64")
-
-    before = await status()
+    before = await checkpoint_status(read, args["build"])
+    pending = reu.MACHINE.checkpoint_pending
     if action == "status":
+        if pending is not None:
+            if pending.completed(before):
+                reu.MACHINE.checkpoint_pending = None
+            else:
+                before["pending"] = pending.action
         return before
+    reu.MACHINE.require_ready()
     if (args.get("confirm") is not True or before["state"] != "paused"
             or not before["sequence"] or before["sequence"] != args.get("sequence")):
         raise ValueError("Confirm the current paused checkpoint sequence")
     await send(MAILBOX+13, before["sequence"].to_bytes(2, "little"))
-    if await status() != before:
+    if await checkpoint_status(read, args["build"]) != before:
         raise RuntimeError("Checkpoint changed during staging")
+    pending = PendingCheckpoint(before["build"], action, before["sequence"], before["address"])
+    # A cancelled PUT may already have applied. Never retry it automatically.
+    reu.MACHINE.checkpoint_pending = pending
     await send(MAILBOX+15, bytes([1 if action == "resume" else 2]))
     for _ in range(8):
-        result = await status()
-        if action == "detach" and result["state"] == "detached":
-            return result
-        if action == "resume" and (result["state"] == "running" or result["sequence"] != before["sequence"]):
+        result = await checkpoint_status(read, pending.build)
+        if pending.completed(result):
+            reu.MACHINE.checkpoint_pending = None
             return result
         await asyncio.sleep(.025)
     raise RuntimeError("Checkpoint not acknowledged. Inspect status before retrying.")
