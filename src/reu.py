@@ -117,8 +117,9 @@ class PendingCommand:
 
 @dataclass
 class PendingStage:
-    """Only the token may be outstanding. No DMA command has been sent."""
+    """Staging may be outstanding. No DMA command has been sent."""
     idle_fields: bytes
+    payload: bytes = field(default=b"", repr=False)
     restore_failed: bool = False
 
     def check_completion(self, header):
@@ -126,7 +127,7 @@ class PendingStage:
             self.restore_failed = True
             raise dma_trace.TerminalFailure("RESTORE FAILED. Preserve the backup at $C200.")
         if header[5:] != self.idle_fields:
-            raise RuntimeError("Unconfirmed REU token rollback")
+            raise RuntimeError("Unconfirmed REU staging")
 
 
 @dataclass
@@ -172,6 +173,10 @@ class MachineSession:
                 # Confirm the buffer is readable under the same completion.
                 # This never declares a lost transfer's original payload verified.
                 await box.readback(ready, self.pending.target[3] or PAGE)
+            elif self.pending.payload:
+                expected = self.pending.payload
+                if await box.readback(ready, len(expected)) != expected:
+                    raise RuntimeError("Unconfirmed staging buffer")
         except RuntimeError as exc:
             if self.pending.restore_failed:
                 self.require_ready()
@@ -264,18 +269,24 @@ class Mailbox:
         if self.watch_inactive():
             raise dma_trace.NotIssued
         if operation != FETCH:
-            await self.send(BUFFER, payload)
+            # Record only the prefix sent so far. Cancellation during the
+            # first PUT must not require a second, never-sent fragment.
+            for i in range(0, size, 128):
+                self.pending = PendingStage(fresh[5:], payload[:i+128])
+                await self.send(BUFFER+i, payload[i:i+128])
             if await self.read(BUFFER, size) != payload:
                 raise RuntimeError("Staging data mismatch. Command not issued.")
             if (await self.header())[5:] != fresh[5:]:
                 raise RuntimeError("Lost ownership during staging")
         token = (fresh[7] + 1) & 255
         target = start.to_bytes(3, "little") + bytes([size % PAGE])
+        # Hold the interlock across the target PUT as well as token staging.
+        self.pending = PendingStage(fresh[5:8] + target + fresh[12:])
         await self.send(BOX + 8, target)
         if self.watch_inactive():
+            self.pending.check_completion(await self.header())
+            self.pending = None
             raise dma_trace.NotIssued
-        # A lost token reply can strand any caller, including a plain read.
-        self.pending = PendingStage(fresh[5:8] + target + fresh[12:])
         await self.send(BOX + 6, bytes([token]))
         staged = await self.header()
         if staged[5:12] != bytes([0, token, fresh[7]]) + target:

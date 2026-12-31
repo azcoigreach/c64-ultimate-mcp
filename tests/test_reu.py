@@ -567,3 +567,33 @@ class InterruptedMailbox(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await reu.MACHINE.reconcile(fake.get))
                     self.assertEqual(sent, fake.writes)
                     reu.MACHINE.require_ready()
+
+    async def test_lost_target_and_partial_payload_staging(self):
+        for address in ("C100", "C180", "C008"):
+            with self.subTest(address=address), patch.object(reu, "MACHINE", reu.MachineSession()):
+                fake = FakeReader()
+                transmissions = []
+
+                async def put(path, **kwargs):
+                    transmissions.append(kwargs["address"])
+                    response = await fake.put(path, **kwargs)
+                    if kwargs["address"] == address:
+                        raise ConnectionError
+                    return response
+
+                args = dict(source="reader", address="FF", data="ab"*256, confirm_write=True)
+                with self.assertRaises(ConnectionError):
+                    await reu.execute("reu_write", args, fake.get, put)
+                with self.assertRaisesRegex(RuntimeError, "blocked"):
+                    reu.MACHINE.require_ready()
+                self.assertNotIn("C005", transmissions)
+                if address == "C008":
+                    data, index = fake.box, 8
+                else:
+                    data, index = fake.page, int(address, 16) - reu.BUFFER
+                data[index] ^= 1
+                with self.assertRaisesRegex(RuntimeError, "blocked"):
+                    await reu.MACHINE.reconcile(fake.get)
+                data[index] ^= 1
+                self.assertTrue(await reu.MACHINE.reconcile(fake.get))
+                reu.MACHINE.require_ready()
