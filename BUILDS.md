@@ -6,6 +6,7 @@ Completed milestone IDs: 1, 2, 3, 4
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.5.34 | [#34](https://github.com/azcoigreach/c64-ultimate-mcp/pull/34) | Stop inactive watch reads before DMA dispatch and validate source-specific image paths for release #33. |
 | 0.5.32 | [#32](https://github.com/azcoigreach/c64-ultimate-mcp/pull/32) | [Phase 4](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/4) completed. Verify installed tools and PAK fault diagnosis in Chrome. |
 | 0.4.31 | [#31](https://github.com/azcoigreach/c64-ultimate-mcp/pull/31) | Station 64 multi-bank transfer fixture, source diagnosis and complete image checks in VICE. |
 | 0.4.30 | [#30](https://github.com/azcoigreach/c64-ultimate-mcp/pull/30) | Opt-in Turbo settings and device-timed CPU, FETCH and COMPARE benchmarks. |
