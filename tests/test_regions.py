@@ -90,3 +90,17 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await reu.execute("reu_search", {**args, **invalid}, fake.get, fake.put)
         self.assertEqual(issued, fake.writes)
+
+
+class SourceSchemaTests(unittest.TestCase):
+    def test_image_paths_required_only_for_image_sources(self):
+        schemas = {t.name: t.inputSchema for t in reu.definitions()}
+        for name in ("reu_read", "reu_checksum", "reu_verify"):
+            with self.subTest(tool=name):
+                validator = Draft202012Validator(schemas[name])
+                fields = dict(expected="00") if name == "reu_verify" else dict(length=1)
+                for source in ("reader", "image"):
+                    args = dict(source=source, address="0", **fields)
+                    self.assertEqual(validator.is_valid(args), source == "reader")
+                    self.assertEqual(validator.is_valid(dict(args, image="test.reu")), source == "image")
+                    self.assertFalse(validator.is_valid(dict(args, image="")))

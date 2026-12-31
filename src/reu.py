@@ -170,7 +170,8 @@ def scratch_read(args):
 class Mailbox:
     """One outstanding request, published only after staging and checking its data."""
 
-    def __init__(self, get, put, capacity):
+    def __init__(self, get, put, capacity, *, subscription=None):
+        self.subscription = subscription
         self.get = get
         self.put = put
         self.capacity = capacity
@@ -216,6 +217,9 @@ class Mailbox:
                 return fresh
         raise RuntimeError("REU helper heartbeat stopped")
 
+    def watch_inactive(self):
+        return self.subscription is not None and self.subscription.state != "active"
+
     async def command(self, operation, start, size, payload=None, *, expected=None):
         if operation not in dma_trace.DIRECTIONS:
             raise ValueError("Invalid REU operation")
@@ -228,7 +232,11 @@ class Mailbox:
             raise ValueError("Invalid REU operation")
         if operation != FETCH and (not payload or len(payload) != size):
             raise ValueError("Missing or incomplete payload")
+        if self.watch_inactive():
+            raise dma_trace.NotIssued
         fresh = await self.idle()
+        if self.watch_inactive():
+            raise dma_trace.NotIssued
         if operation != FETCH:
             await self.send(BUFFER, payload)
             if await self.read(BUFFER, size) != payload:
@@ -238,10 +246,22 @@ class Mailbox:
         token = (fresh[7] + 1) & 255
         target = start.to_bytes(3, "little") + bytes([size % PAGE])
         await self.send(BOX + 8, target)
+        if self.watch_inactive():
+            raise dma_trace.NotIssued
         await self.send(BOX + 6, bytes([token]))
         staged = await self.header()
         if staged[5:12] != bytes([0, token, fresh[7]]) + target:
             raise RuntimeError("Request header changed. Command not issued.")
+        # The watch can stop, pause or expire at any await. The lock still
+        # belongs to us and the staged token has just been verified. Undo the
+        # unissued token so the next caller sees an idle mailbox.
+        if self.watch_inactive():
+            await self.send(BOX + 6, fresh[7:8])
+            restored = await self.header()
+            if restored[5:12] != fresh[5:8] + target:
+                raise RuntimeError("Could not confirm idle mailbox after watch interruption")
+            raise dma_trace.NotIssued
+        # No scheduling point between the final check and the command PUT.
         # A cancelled PUT may already have reached the C64. Arm before sending.
         self.pending = PendingCommand(operation, token, target)
         await self.send(BOX + 5, bytes([operation]))
@@ -348,9 +368,13 @@ def definitions():
             if not hardware:
                 props["image"] = {"type": "string", "minLength": 1, "description": "Local full .reu file"}
             description += " Reader mode requires the dedicated REU2 helper."
-        tools.append(Tool(name=name, description=description, inputSchema={
-            "type": "object", "properties": props, "required": [k for k in props if k != "image"],
-            "additionalProperties": False}))
+        schema = {"type": "object", "properties": props,
+                  "required": [k for k in props if k != "image"], "additionalProperties": False}
+        if "image" in props:
+            schema.update({"if": {"properties": {"source": {"const": "reader"}}},
+                           "then": {"properties": {"image": False}},
+                           "else": {"required": ["image"]}})
+        tools.append(Tool(name=name, description=description, inputSchema=schema))
     tools.extend(reu_snapshots.definitions(MAX_SIZE, MAX_READ))
     tools.append(reu_watch.definition())
     tools.append(dma_trace.definition())
@@ -499,11 +523,13 @@ async def execute(name, args, get, put, *, subscription=None):
             if not config["enabled"]:
                 raise ValueError("REU is disabled or in GeoRAM mode")
             span(address, length, config["capacity_bytes"])
-            mailbox = Mailbox(get, put, config["capacity_bytes"])
+            mailbox = Mailbox(get, put, config["capacity_bytes"], subscription=subscription)
             try:
                 result = await asyncio.wait_for(
                     mailbox.transaction(operation, offset, length, expected), timeout=TRANSACTION_TIMEOUT
                 )
+            except dma_trace.NotIssued:
+                return None
             except (asyncio.TimeoutError, TimeoutError) as exc:
                 raise RuntimeError("REU timeout. Check the helper and target before retrying.") from exc
             finally:

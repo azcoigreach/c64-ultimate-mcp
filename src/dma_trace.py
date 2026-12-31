@@ -25,6 +25,10 @@ def document(source, events, dropped, saturated=False):
                 saturated=saturated, coverage="Observed operations only. Other DMA is unobserved.")
 
 
+class NotIssued(Exception):
+    """Watch ended before dispatch. There is no DMA attempt to record."""
+
+
 class TerminalFailure(RuntimeError):
     """The REU2 mailbox confirmed an unsuccessful operation."""
 
@@ -39,8 +43,7 @@ class History:
 
     async def observe(self, command, op, start, size, payload, expected):
         # Caller holds the shared machine lock. Capture the attempt even on cancellation.
-        self.sequence += 1
-        event = dict(sequence=self.sequence, source="mcp", direction=DIRECTIONS[op],
+        event = dict(sequence=self.sequence+1, source="mcp", direction=DIRECTIONS[op],
                      c64="C100", address=f"{start:06X}", length=size,
                      timestamp=datetime.now(timezone.utc).isoformat(), verification="unconfirmed")
         begin = monotonic_ns()
@@ -55,12 +58,17 @@ class History:
                             event["mismatch"] = f"{start+i:06X}"
                             break
             return actual, status
+        except NotIssued:
+            event = None
+            raise
         except TerminalFailure:
             event["verification"] = "failed"
             raise
         finally:
-            event["duration_us"] = (monotonic_ns()-begin)//1000
-            self.records.append(event)
+            if event is not None:
+                self.sequence += 1
+                event["duration_us"] = (monotonic_ns()-begin)//1000
+                self.records.append(event)
 
 
 def decode(raw):
