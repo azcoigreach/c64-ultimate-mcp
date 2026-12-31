@@ -818,7 +818,9 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageCo
                                and reu.MACHINE.checkpoint_pending is not None)
         if not checking_checkpoint and not (name == "read_memory" and reu.scratch_read(arguments)):
             try:
-                reu.MACHINE.require_ready()
+                reu.MACHINE.require_ready(restoring_speed=(
+                    name == "turbo_set" and arguments.get("restore") is True
+                    and "mhz" not in arguments and arguments.get("confirm") is True))
             except RuntimeError as exc:
                 return [TextContent(type="text", text=json.dumps({"errors": [str(exc)]}))]
         return await _dispatch_tool(name, arguments)

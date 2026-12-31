@@ -199,6 +199,10 @@ async def checkpoint(args, read, send):
     if (args.get("confirm") is not True or before["state"] != "paused"
             or not before["sequence"] or before["sequence"] != args.get("sequence")):
         raise ValueError("Confirm the current paused checkpoint sequence")
+    # A lost sequence write must also keep the mailbox reserved until
+    # BP01 leaves this stop (including its normal timeout detach).
+    reu.MACHINE.checkpoint_pending = PendingCheckpoint(
+        before["build"], "staging", before["sequence"], before["address"])
     await send(MAILBOX+13, before["sequence"].to_bytes(2, "little"))
     if await checkpoint_status(read, args["build"]) != before:
         raise RuntimeError("Checkpoint changed during staging")

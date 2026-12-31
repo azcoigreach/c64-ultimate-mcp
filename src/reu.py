@@ -156,10 +156,13 @@ class MachineSession:
     checkpoint_pending: object | None = None
     benchmark_pending: object | None = None
     turbo_original: int | None = None
+    turbo_restore_pending: bool = False
     watches: reu_watch.Watches = field(default_factory=reu_watch.Watches)
     history: dma_trace.History = field(default_factory=dma_trace.History)
 
-    def require_ready(self):
+    def require_ready(self, *, restoring_speed=False):
+        if self.turbo_restore_pending and not restoring_speed:
+            raise RuntimeError("Device blocked. Retry turbo_set with restore=true and confirm=true.")
         if self.checkpoint_pending is not None:
             raise RuntimeError("Device blocked by unconfirmed BP01 action. Check debug_checkpoint status.")
         if self.benchmark_pending is not None:
@@ -171,7 +174,9 @@ class MachineSession:
                                "Use reu_detect to check completion before retrying.")
 
     async def reconcile(self, get, *, rollback_put=None):
-        if rollback_put is not None:
+        if rollback_put is not None and self.benchmark_pending is not None:
+            await self.benchmark_pending.rollback_token(Mailbox(get, rollback_put, MAX_SIZE))
+        elif rollback_put is not None:
             if not isinstance(self.pending, PendingStage) or self.pending.token is None:
                 raise RuntimeError("No unissued request token to roll back")
             if self.pending.restore_failed:
@@ -444,7 +449,7 @@ def definitions():
         if name == "reu_detect":
             props["rollback_staged_token"] = {
                 "type": "boolean", "const": True,
-                "description": "Explicitly restore only an unissued token on a matching idle REU2 helper."}
+                "description": "Explicitly restore only an unissued token on a matching idle REU2 or TB01 helper."}
             description += " Read-only unless rollback_staged_token=true. Never replays DMA."
         if "image" in props:
             schema.update({"if": {"properties": {"source": {"const": "reader"}}},
@@ -561,10 +566,12 @@ async def execute(name, args, get, put, *, subscription=None):
             result = await hardware()
             rollback = args.get("rollback_staged_token", False)
             if rollback is not False:
-                if (rollback is not True or os.getenv("C64_REU_READER") != "1"
+                opt_in = "C64_TURBO" if MACHINE.benchmark_pending is not None else "C64_REU_READER"
+                if (rollback is not True or os.getenv(opt_in) != "1"
                         or not result["enabled"] or put is None):
                     raise ValueError("Rollback requires explicit opt-in and the dedicated reader")
-            staged = isinstance(MACHINE.pending, PendingStage)
+            staged = (isinstance(MACHINE.pending, PendingStage)
+                      or getattr(MACHINE.benchmark_pending, "staged", False))
             if await MACHINE.reconcile(get, rollback_put=put if rollback else None):
                 result["staging_cleared" if staged else "completion_confirmed"] = True
             return result
