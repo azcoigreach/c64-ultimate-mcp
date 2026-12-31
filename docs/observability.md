@@ -75,3 +75,7 @@ The Phase 3 check used the traced REU2 helper, $D031 set to $0F and the Python o
 At the requested 500 ms interval the second sample reported 16 missed intervals over that connection. This is a gap report, not a hardware throughput benchmark. No REU write was issued. After quitting to BASIC, all 1,024 bytes of saved scratch RAM and the original speed register were checked. The browser tests use simulated device data.
 
 A second physical run exercised the stop and cancellation paths. After the C64U accepted each FETCH, the test harness held the host reply. Stopping the first watch let the command finish without delivering a late sample. Cancelling the second client left device access blocked until `reu_detect` confirmed the exact outstanding command. Both subscriptions were removed. The 6502 log showed exactly two FETCH operations and no retry. The test simulated a client disconnect in software and kept the network connected for cleanup.
+
+## Session ownership and shutdown
+
+A session with any of `C64_REU_READER`, `C64_DMA_TRACE`, `C64_DEBUG` or `C64_TURBO` enabled reserves the same loopback port. Use one server for concurrent features. On orderly shutdown, the server checks outstanding REU2, BP01 or TB01 operations even if the speed was never changed. If it cannot confirm completion it reports a recovery error instead of assuming a clean exit. Interlocks are process-local. Resolve any shutdown warning before starting another session.
