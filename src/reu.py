@@ -116,10 +116,24 @@ class PendingCommand:
 
 
 @dataclass
+class PendingStage:
+    """Only the token may be outstanding. No DMA command has been sent."""
+    idle_fields: bytes
+    restore_failed: bool = False
+
+    def check_completion(self, header):
+        if header[12] == 3:
+            self.restore_failed = True
+            raise dma_trace.TerminalFailure("RESTORE FAILED. Preserve the backup at $C200.")
+        if header[5:] != self.idle_fields:
+            raise RuntimeError("Unconfirmed watch staging rollback")
+
+
+@dataclass
 class MachineSession:
     """The hardware can outlive its caller. Access pending only under lock."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    pending: PendingCommand | None = None
+    pending: PendingCommand | PendingStage | None = None
     benchmark_pending: object | None = None
     turbo_original: int | None = None
     watches: reu_watch.Watches = field(default_factory=reu_watch.Watches)
@@ -248,6 +262,10 @@ class Mailbox:
         await self.send(BOX + 8, target)
         if self.watch_inactive():
             raise dma_trace.NotIssued
+        if self.subscription is not None:
+            # Hold a read-only recovery record across token staging, rollback
+            # and verification, including cancellation or loss of either reply.
+            self.pending = PendingStage(fresh[5:8] + target + fresh[12:])
         await self.send(BOX + 6, bytes([token]))
         staged = await self.header()
         if staged[5:12] != bytes([0, token, fresh[7]]) + target:
@@ -258,8 +276,8 @@ class Mailbox:
         if self.watch_inactive():
             await self.send(BOX + 6, fresh[7:8])
             restored = await self.header()
-            if restored[5:12] != fresh[5:8] + target:
-                raise RuntimeError("Could not confirm idle mailbox after watch interruption")
+            self.pending.check_completion(restored)
+            self.pending = None
             raise dma_trace.NotIssued
         # No scheduling point between the final check and the command PUT.
         # A cancelled PUT may already have reached the C64. Arm before sending.
