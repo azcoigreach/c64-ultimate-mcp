@@ -238,8 +238,6 @@ async def execute(name, args, get, put):
 async def shutdown(get, put):
     """Reconcile lost replies under the machine lock before restoring speed."""
     original = reu.MACHINE.turbo_original
-    if original is None and reu.MACHINE.benchmark_pending is None:
-        return
     for attempt in range(3):
         try:
             await reu.MACHINE.reconcile(get)
@@ -248,6 +246,12 @@ async def shutdown(get, put):
         except (RuntimeError, OSError) as exc:
             if attempt == 2:
                 if original is None:
+                    if reu.MACHINE.checkpoint_pending is not None:
+                        raise RuntimeError("Unconfirmed BP01 action at shutdown. Confirm detach or "
+                                           "resume before reusing $C400 or restarting.") from exc
+                    if reu.MACHINE.pending is not None:
+                        raise RuntimeError("Unconfirmed REU2 operation at shutdown. Keep the helper "
+                                           "running and preserve $C200 until manual recovery.") from exc
                     raise RuntimeError("Unconfirmed TB01 command. Verify helper completion and "
                                        "$D031 before restarting the session.") from exc
                 raise RuntimeError(f"Could not confirm idle device. $D031 restoration to ${original:02X} "

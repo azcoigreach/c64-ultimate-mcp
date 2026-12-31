@@ -111,6 +111,9 @@ class Inspector(unittest.IsolatedAsyncioTestCase):
         with patch.object(inspector_server.socket, "socket", side_effect=lambda *_: ExclusiveSocket()):
             with patch.dict(os.environ, HOME="/alice", C64_INSPECTOR_PORT="6464"), inspector_server.reader_owner():
                 self.assertEqual(bound, {("127.0.0.1", 46464)})
+                with patch.dict(os.environ, {"C64_DMA_TRACE": "1"}, clear=True):
+                    with self.assertRaises(RuntimeError), inspector_server.reader_owner():
+                        self.fail("Trace-only owner bypassed shared reservation")
                 with patch.dict(os.environ, HOME="/bob", C64_INSPECTOR_PORT="7777"):
                     with self.assertRaises(RuntimeError), inspector_server.reader_owner():
                         self.fail("Second reader acquired the device")

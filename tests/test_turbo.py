@@ -201,3 +201,28 @@ class TurboTests(IsolatedAsyncioTestCase):
         await turbo.shutdown(self.get, self.put)
         self.assertEqual(self.ram[turbo.REG], 0x8f)
         reu.MACHINE.require_ready()
+
+    async def test_shutdown_checks_reu_and_bp01_even_without_turbo(self):
+        import asm_debug
+        from test_reu import FakeReader
+
+        fake = FakeReader()
+        reu.MACHINE.pending = reu.PendingCommand(reu.FETCH, 1, bytes([0, 0, 0, 1]))
+        with self.assertRaisesRegex(RuntimeError, "Unconfirmed REU2"):
+            await turbo.shutdown(fake.get, fake.put)
+        self.assertIsNotNone(reu.MACHINE.pending)
+        fake.box[6:12] = bytes([1, 1, 0, 0, 0, 1])
+        await turbo.shutdown(fake.get, fake.put)
+        reu.MACHINE.require_ready()
+        self.assertFalse(fake.writes)
+
+        self.ram[0xc400:0xc410] = bytes.fromhex("42503031ca6500010101003412000000")
+        reu.MACHINE.checkpoint_pending = asm_debug.PendingCheckpoint(
+            "CA650001", "detach", 1, "1234")
+        with self.assertRaisesRegex(RuntimeError, "Unconfirmed BP01"):
+            await turbo.shutdown(self.get, self.put)
+        self.assertIsNotNone(reu.MACHINE.checkpoint_pending)
+        self.ram[0xc408] = 2
+        await turbo.shutdown(self.get, self.put)
+        reu.MACHINE.require_ready()
+        self.assertFalse(self.writes)

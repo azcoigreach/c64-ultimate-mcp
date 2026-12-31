@@ -6,6 +6,7 @@ Completed milestone IDs: 1, 2, 3, 4
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.5.37 | [#37](https://github.com/azcoigreach/c64-ultimate-mcp/pull/37) | Reconcile helper commands on shutdown and reserve exclusive assembly trace access. |
 | 0.5.36 | [#36](https://github.com/azcoigreach/c64-ultimate-mcp/pull/36) | Guard helper staging and require speed restoration after interrupted register writes. |
 | 0.5.35 | [#35](https://github.com/azcoigreach/c64-ultimate-mcp/pull/35) | Protect pending checkpoint actions and all REU staging and readback paths. |
 | 0.5.34 | [#34](https://github.com/azcoigreach/c64-ultimate-mcp/pull/34) | Stop inactive watch reads before DMA dispatch and validate source-specific image paths for release #33. |
