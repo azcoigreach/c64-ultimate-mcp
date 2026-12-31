@@ -2,6 +2,30 @@
 
 Model Context Protocol (MCP) server for developing on the Commodore 64 Ultimate device. This MCP server provides tools for AI assistants to help you program directly on your C64 Ultimate via its REST API, FTP server, and DMA capabilities.
 
+## Development builds
+
+See the [build history and release workflow](BUILDS.md). Start feature branches from `dev` and target `dev` with development pull requests. The MCP handshake reports the server build. The `get_version` tool reports the connected device’s REST API version.
+
+## REU memory inspector
+
+Open [inspector/index.html](inspector/index.html) from a local checkout to explore a 16 MiB sample or compare two raw REU images offline. On Linux, run `xdg-open inspector/index.html` from the repository root.
+
+Use [regions and search](docs/reu.md#regions-search-and-previews) to navigate a PAK layout. Jump to **Antenna sprites** in the sample and open **Preview**. Use `reu_memory_map` and `reu_search` to inspect the same ranges from MCP.
+
+The [REU guide](docs/reu.md) covers detection, reads, CRC32, verification and hardware comparison. The inspector works offline or through an [optional loopback viewer](docs/reu.md#live-viewer) in the MCP process. Live transfers require a dedicated C64 session running the REU2 helper. Writes and temporary tests require a reserved range and explicit confirmation. See the [hardware test procedure and results](docs/reu.md#physical-c64u-diagnostic).
+
+[Trace DMA operations](docs/observability.md) from the MCP or an instrumented 6502 program. Replay metadata in the inspector without reissuing commands.
+
+[Capture and compare snapshots](docs/observability.md#snapshots-and-comparisons) with `reu_dump`, `reu_snapshot` and `reu_diff`.
+
+[Watch a live REU range](docs/observability.md#range-watches) with `reu_watch` or the inspector’s Watch panel.
+
+[Resolve ld65 symbols and debug cooperative checkpoints](docs/debugging.md) with `asm_symbols` and `debug_checkpoint`.
+
+[Profile CPU and DMA operations](docs/profiling.md) with `turbo_get`, `turbo_set` and `benchmark`.
+
+[Trace a Station 64 PAK fault](docs/station64.md) from a changed byte to a ca65 source line using the offline inspector.
+
 ## Features
 
 ### 🎮 Machine Control

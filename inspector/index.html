@@ -1,0 +1,1106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>REU memory inspector · C64 Ultimate</title>
+<style>
+:root{color-scheme:dark;--ink:#edf2fe;--muted:#a0aec7;--edge:#2d374b;--panel:#141c2b;--mint:#78e3cb;--diff:#ffac89;--mono:ui-monospace,'DejaVu Sans Mono',monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#0b111d;color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+main{max-width:1360px;margin:auto;padding:28px clamp(12px,3vw,46px)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(21px,2.1vw,30px);font-weight:630;letter-spacing:-.8px}
+h2{font-size:16px;font-weight:620}
+header,.row,.tools,.legend,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{margin-bottom:23px}
+.brand{display:flex;gap:4px;transform:skew(-19deg);margin:0 5px}
+.brand i{background:#a6aefc;width:8px;height:31px}
+.brand i:first-child{background:var(--mint)}.brand i:last-child{background:#608ac3}
+.spacer{flex:1}
+.muted,footer,.legend{color:var(--muted);font-size:12px}
+.tag,.key{font:600 11px var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.tag{padding:6px 10px;border:1px solid #3a536d;border-radius:5px;color:#b1cfff}
+#mode{border-radius:20px}#mode:before{content:"";display:inline-block;width:6px;height:6px;margin-right:7px;background:currentColor;border-radius:50%;vertical-align:2px}
+button,input,select{border:1px solid #394963;border-radius:6px;background:#1e293d;padding:8px 12px;color:var(--ink);font:inherit}
+button,select{cursor:pointer}
+button:hover:not(:disabled),select:hover{background:#334360}
+button:disabled{opacity:.38;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid white;outline-offset:2px}
+.primary{background:var(--mint);color:#092623;font-weight:650;border-color:transparent}
+.primary:hover:not(:disabled){background:#a4f2df}
+.tools{gap:8px}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:11px;min-width:0;overflow:hidden}
+.source{padding:15px 20px;display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:15px;align-items:center}
+.source>div{min-width:0}
+.source b{display:block;font:500 14px var(--mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:6px}
+.warn{color:var(--diff)}.ok{color:var(--mint)}
+#message:empty{display:none}
+#message{margin-top:12px;color:#ffd2c3}
+.layout{display:grid;grid-template-columns:minmax(345px,34%) minmax(0,1fr);gap:16px;margin:16px 0}
+.head{padding:15px 18px;justify-content:space-between;border-bottom:1px solid var(--edge);min-height:67px}
+.head button,.head input,.head select,.source button{padding:6px 9px;font-size:13px}
+input{font-family:var(--mono);text-transform:uppercase;width:9ch;background:#0c1320}
+#map{display:grid;grid-template-columns:repeat(17,1fr);gap:3px;padding:16px 18px 15px 12px;max-width:510px;margin:auto}
+.axis{font:11px var(--mono);place-self:center;color:#93a6c5}
+.bank,.swatch{aspect-ratio:1;border-radius:3px;background:#283448;border:none;padding:0;position:relative}
+.unknown{background:repeating-linear-gradient(135deg,#243048,#243048 3px,#182234 3px,#182234 6px)}
+.bank:disabled{background:transparent;border:1px dashed #506079}
+.filled{background:#337d88}.dense{background:#69d4bc}
+.changed{background:#f49770;color:#271b1e}
+.changed:after{content:"";width:4px;height:4px;background:#381c17;border-radius:50%;position:absolute;top:calc(50% - 2px);left:calc(50% - 2px)}
+.bank[aria-pressed=true]{outline:2px solid white;outline-offset:1px;z-index:1}
+.bank:focus-visible{outline:2px solid var(--mint);outline-offset:1px;z-index:2}
+.bank:hover:not(:disabled){background:#acd7ff}
+.legend{gap:10px;padding:0 18px 14px}
+.legend span{display:flex;gap:5px;align-items:center}
+.swatch{width:11px}
+#banknote{padding:13px 18px;border-top:1px solid var(--edge);font:12px/1.65 var(--mono);color:#bfcee5}
+#connection{padding:10px 16px;margin:12px 0;border-color:#467f80}
+#connection button{font-size:13px;padding:5px 10px}
+#capture{font:13px var(--mono)}
+#dump.empty{min-height:300px;display:grid;place-items:center;text-align:center;color:var(--muted)}
+#dump{position:relative;padding:12px 16px;overflow-x:auto;font:clamp(12px,1.04vw,14px)/1.5 var(--mono)}
+.line{display:grid;grid-template-columns:8ch repeat(16,minmax(3ch,1fr)) 17ch;align-items:center;min-width:75ch}
+.line:first-child{color:var(--muted);padding-bottom:7px;font-size:inherit}
+.line>span{text-align:center}
+.line>span:first-child{text-align:left;color:#94a9cd}
+.line:nth-child(even){background:#182234}
+.line.active{background:#233148}
+.line button{padding:3px 0;border:0;font:inherit;border-radius:3px;background:transparent;color:#dbe7fc}
+.line button.zero{color:#91a2bf}
+.line button.delta{background:#54302d;color:#ffc5a4;text-decoration:underline}
+.line button.selected{color:#072b2a;background:var(--mint);font-weight:700}
+.chars{text-align:right;white-space:pre;color:#a7bdda}
+.chars em{font-style:normal;color:#0c1420;background:var(--mint)}
+#dump:focus-visible{outline:1px solid var(--mint);outline-offset:-3px}
+#detail{display:grid;grid-template-columns:repeat(7,1fr);gap:14px;padding:18px 20px}
+#detail strong{font:500 18px var(--mono);display:block;margin-top:6px}
+footer{margin-top:16px;justify-content:space-between}
+footer button{background:none;border:none;padding:4px;color:var(--mint)}
+[hidden]{display:none!important}
+.meta{padding:11px 18px;border-top:1px solid var(--edge);font:12px/1.6 var(--mono);color:var(--muted)}
+#position{color:var(--ink)}
+#pageCrc{color:#abbffa}
+#banknote{min-height:62px}
+#dump .line button:focus-visible{outline-offset:-2px}
+#addr{width:11ch}
+#detail .warn{text-decoration:underline}
+#map .bank[aria-pressed=true]:before{content:"";position:absolute;inset:2px;border:1px solid #fff9;border-radius:2px}
+@media(min-width:1101px){.layout{grid-template-columns:minmax(320px,33%) minmax(0,1fr)}}
+@media(max-width:1100px) and (min-width:820px){.layout>section:first-child{display:grid;grid-template-columns:380px 1fr;align-items:center}.layout>section:first-child .head{grid-column:1/-1}#map{grid-row:2/4;width:100%}.legend{padding-top:16px}}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}.source{grid-template-columns:1fr 1fr}#detail{grid-template-columns:repeat(4,1fr)}#map{max-width:420px}}
+@media(max-width:610px){.source{grid-template-columns:1fr}.spacer{display:none}#detail{grid-template-columns:repeat(2,1fr)}header .tools{width:100%}.head,.source{padding:12px}#dump{position:relative;padding:10px}}
+.bench{margin-top:14px}
+.bench button,.bench input,.bench select{font-size:13px;padding:6px 10px;max-width:100%}
+.bench select{max-width:min(40ch,100%)}
+#switches{padding:9px 14px;gap:5px}
+#switches button{background:transparent;color:#bdcae0;border-color:transparent;font-weight:550}
+#switches button:hover{background:#26354a}
+#switches [aria-expanded=true]{background:#244044;color:var(--mint);border-color:#376268}
+#regionStatus{font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+.pane{border-top:1px solid var(--edge);padding:12px 18px;background:#101928}
+#pattern,#markName{width:24ch;text-transform:none}
+#start,#size{width:12ch}
+#pixels{width:auto;height:105px;image-rendering:pixelated;outline:1px solid var(--edge)}
+#previewPane{gap:20px}
+#previewPane label{font-size:12px;color:var(--muted)}
+#previewPane input{vertical-align:middle;width:44px;height:31px;padding:2px}
+#previewInfo{margin-top:9px}
+#hits,#exportInfo,#saved,#totals{font:12px var(--mono);overflow-wrap:anywhere}
+.bank.reserved{box-shadow:inset 0 -3px #febc60}
+.bank.allocated{box-shadow:inset 0 -3px #ac9dff}
+@media(max-width:610px){#switches,.pane{padding:9px}.bench button{padding:6px}#regionStatus{width:100%}#pattern{flex:1;min-width:10ch}}
+#symbolInfo,#transfer{flex-basis:100%;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
+#watchHistory{flex-basis:100%;list-style:none;max-height:190px;overflow:auto;margin:0;padding:0;font:12px/1.6 var(--mono);overflow-wrap:anywhere}
+#watchHistory li{padding:5px;border-top:1px solid var(--edge)}
+#watchPane input{max-width:10ch}
+</style>
+<main>
+<header>
+  <div class="brand" aria-hidden="true"><i></i><i></i><i></i></div>
+  <h1>REU memory inspector</h1><span class="tag" id="mode">Sample</span>
+  <div class="spacer"></div>
+  <div class="tools"><button id="connect" hidden>Read C64U</button><button id="openRef">Compare image</button><button class="primary" id="open">Open .reu</button></div>
+  <input type="file" id="file" accept=".reu" hidden><input type="file" id="ref" accept=".reu" hidden>
+</header>
+<section id="connection" class="row panel" hidden>
+  <strong class="ok">C64U · REU2</strong><span id="capture" role="status"></span><span class="spacer"></span>
+  <button id="refresh">Refresh page</button><button id="cancelRead">Cancel</button><button id="disconnect">Disconnect</button>
+</section>
+<section class="panel source" aria-label="Image details">
+  <div><span class="key">Current image</span><b id="filename"></b></div>
+  <div><span class="key">Reference</span><b id="baseline"></b></div>
+  <div aria-live="polite"><span class="key">Differences</span><b id="diffs"></b></div>
+  <div class="tools"><button id="prev">↑ Previous</button><button id="next">↓ Next</button><button id="clear" aria-label="Remove comparison">Clear</button></div>
+</section>
+<section class="panel bench" aria-label="Memory tools">
+  <div class="tools" id="switches">
+    <button id="showSearch" aria-controls="searchPane">Search</button>
+    <button id="showRegions" aria-controls="regionsPane">Regions</button>
+    <button id="showBookmarks" aria-controls="bookmarksPane">Bookmarks</button>
+    <button id="showExport" aria-controls="exportPane">Export</button>
+    <button id="showWatch" aria-controls="watchPane" hidden>Watch</button>
+    <button id="showTrace" aria-controls="tracePane">DMA trace</button>
+    <button id="showPreview" aria-controls="previewPane">Preview</button>
+    <span class="spacer"></span><span id="regionStatus" class="muted" aria-live="polite"></span>
+  </div>
+  <form id="searchPane" class="tools pane">
+    <select id="findType" aria-label="Search format"><option value="hex">Hex</option><option value="text">Text · ASCII</option></select>
+    <input id="pattern" placeholder="53 54 41 54" aria-label="Search pattern" maxlength="768" autocomplete="off" spellcheck="false">
+    <select id="scope" aria-label="Search within"></select>
+    <button class="primary" id="find">Find</button>
+    <button type="button" id="lastHit" aria-label="Previous match">↑</button>
+    <button type="button" id="nextHit" aria-label="Next match">↓</button>
+    <span class="muted" role="status" id="hits"></span>
+  </form>
+  <div id="regionsPane" class="tools pane" hidden>
+    <button id="openMap">Open map JSON</button><input type="file" id="mapFile" accept=".json" hidden>
+    <select id="regionJump" aria-label="Named region"></select>
+    <button id="visitRegion">Go to region</button><button id="clearMap">Clear map</button>
+    <span id="totals" class="muted"></span>
+    <span class="muted">Bank edge marks · purple allocated · amber reserved</span>
+  </div>
+  <form id="bookmarksPane" class="tools pane" hidden>
+    <input id="markName" placeholder="Bookmark label" aria-label="Bookmark label" maxlength="48">
+    <button class="primary" id="mark">Save here</button>
+    <select id="marks" aria-label="Saved bookmarks"></select>
+    <button id="visit" type="button">Go</button><button id="forget" type="button">Remove</button>
+    <span id="saved" class="muted" role="status"></span>
+  </form>
+  <form id="exportPane" class="tools pane" hidden>
+    <label for="start">Start $</label><input id="start" maxlength="8">
+    <label for="size">Bytes</label><input id="size" inputmode="numeric" maxlength="8" value="256">
+    <button type="button" id="fromHere">From cursor</button><button type="button" id="wholePage">This page</button>
+    <button id="export" class="primary">Save .bin</button><span id="exportInfo" class="muted" role="status"></span>
+  </form>
+  <div id="watchPane" class="tools pane" hidden>
+    <label>Start $ <input id="watchAddress" size="7" maxlength="8"></label>
+    <label>Bytes <input id="watchLength" size="3" value="16" inputmode="numeric"></label>
+    <label>Interval ms <input id="watchRate" size="5" value="2000" inputmode="numeric"></label>
+    <label>Samples <input id="watchLimit" size="4" value="60" inputmode="numeric"></label>
+    <button id="watchStart" class="primary">Start watch</button>
+    <button id="watchPause" disabled>Pause</button><button id="watchStop" disabled>Stop</button>
+    <span id="watchStatus" role="status">Idle</span>
+    <span class="muted">Last 12 samples · separate from the page capture · closing this panel stops the watch</span>
+    <ol id="watchHistory" aria-label="REU watch history, newest first"></ol>
+  </div>
+  <div id="tracePane" class="tools pane" hidden>
+    <button id="openTrace">Open trace JSON</button><input id="traceFile" type="file" accept=".json" hidden>
+    <button id="getTrace" hidden>Read MCP log</button><button id="saveTrace" disabled>Export JSON</button>
+    <span id="traceInfo" class="muted">DMT1 · replay only · displayed bytes belong to the current source</span>
+    <select id="traceList" aria-label="Observed transfers" disabled></select>
+    <button id="prevEvent" aria-label="Previous transfer" disabled>←</button>
+    <button id="nextEvent" aria-label="Next transfer" disabled>→</button>
+    <button id="nextFailure" disabled>Next problem</button><button id="locate" disabled>Locate</button>
+    <span id="transfer" role="status"></span>
+    <button id="openSymbols">Open symbols JSON</button>
+    <input id="symbolFile" type="file" accept=".json" hidden>
+    <button id="clearSymbols" disabled>Clear symbols</button>
+    <span id="symbolInfo" class="muted" role="status">Load asm_symbols results for C64 or REU addresses</span>
+  </div>
+  <div id="previewPane" class="tools pane" hidden>
+    <canvas id="pixels" width="24" height="21" role="img" aria-label="Monochrome sprite or character"></canvas>
+    <div>
+      <div class="tools">
+        <select id="format" aria-label="Preview format">
+          <option value="sprite">Hi-res sprite · 24 × 21</option>
+          <option value="char">Character · 8 × 8</option>
+        </select>
+        <label>Ink <input type="color" id="ink" value="#78e3cb"></label>
+        <label>Paper <input type="color" id="paper" value="#0b111d"></label>
+        <button id="prevFrame" aria-label="Previous frame">←</button>
+        <button id="nextFrame" aria-label="Next frame">→</button>
+      </div>
+      <p id="previewInfo" class="muted"></p>
+    </div>
+  </div>
+</section>
+<p role="alert" id="message"></p>
+<div class="layout">
+  <section class="panel">
+    <div class="head row"><h2>Bank map</h2><span id="capacity" class="muted"></span></div>
+    <div id="map" role="group" aria-label="Banks in hex. Row is high digit. Use arrows to select a bank."></div>
+    <div class="legend" id="density"><span><i class="swatch"></i>All zero</span><span><i class="swatch filled"></i>Nonzero</span><span><i class="swatch dense"></i>≥50% nonzero</span><span><i class="swatch changed"></i>Differs</span></div>
+    <div class="legend" id="liveLegend" hidden>Striped banks are unsampled. Only the selected page is captured.</div>
+    <div id="banknote" aria-live="polite"></div>
+  </section>
+  <section class="panel">
+    <div class="head row">
+      <h2 id="range"></h2>
+      <form id="jump" class="tools"><label for="addr" class="muted">Hex $</label><input id="addr" maxlength="8" autocomplete="off" spellcheck="false"><button>Go</button></form>
+      <div class="tools"><select id="encoding" aria-label="Character display"><option>ASCII</option><option>PETSCII</option></select>
+        <button id="back" aria-label="Previous page">←</button><button id="forward" aria-label="Next page">→</button></div>
+    </div>
+    <div id="dump" tabindex="0" role="grid" aria-label="Hex dump. Use arrow keys for bytes or Page Up and Page Down."></div>
+    <div class="row meta"><span id="position"></span><span class="spacer"></span><span id="pageCrc"></span></div>
+  </section>
+</div>
+<section class="panel" id="detail" aria-label="Selected byte" aria-live="polite"></section>
+<footer>
+<span id="build">Build 0.5.37</span>
+<span>Read-only · Local files stay on this device · Arrows move between bytes · Page Up / Down moves 256 bytes</span>
+<button id="sample">Reset to sample</button></footer>
+</main>
+<script>
+'use strict';
+const BANK=65536, MAX=256*BANK, PAGE=256;
+const hex=(value,width=2)=>value.toString(16).toUpperCase().padStart(width,'0');
+const addr=value=>'$'+hex(value,6);
+const validSize=size=>Number.isInteger(size) && size>=2*BANK && size<=MAX && (size & (size-1))===0;
+function parseAddress(input,size){
+  const raw=input.trim().replace(/^(?:\$|0x)/i,'');
+  if(!/^[\da-f]{1,6}$/i.test(raw) || parseInt(raw,16)>=size)
+    throw Error('Enter a hex address from $000000 through '+addr(size-1)+'.');
+  return parseInt(raw,16);
+}
+function glyph(b,pet=false){
+  if(pet){
+    if(b===92)return '£';
+    if(b===94)return '↑';
+    if(b===95)return '←';
+    if(b===160)return ' ';
+    if(b===255)return 'π';
+    if(b>=96)return '·';
+  }
+  return b>=32 && b<127 ? String.fromCharCode(b) : '·';
+}
+function crc32(bytes){
+  let crc=0xffffffff;
+  for(const byte of bytes){
+    crc^=byte;
+    for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  return hex((crc^0xffffffff)>>>0,8);
+}
+function analyze(data,ref){
+  if(!validSize(data.length))throw Error('Use a raw .reu file of 128, 256 or 512 KiB, or 1, 2, 4, 8 or 16 MiB.');
+  if(ref && data.length!==ref.length)throw Error('The reference must have the same size as the current image.');
+  const banks=[];
+  let changes=0,first=-1;
+  for(let start=0;start<data.length;start+=BANK){
+    let used=0,diff=0;
+    for(let i=start;i<start+BANK;i++){
+      if(data[i])used++;
+      if(ref && data[i]!==ref[i]){
+        if(first===-1)first=i;
+        changes++;diff++;
+      }
+    }
+    banks.push({used,diff});
+  }
+  return {banks,changes,first};
+}
+function nextDiff(data,ref,pos,step){
+  for(let n=0;n<data.length;n++){
+    pos=(pos+step+data.length)%data.length;
+    if(data[pos]!==ref[pos])return pos;
+  }
+  return pos;
+}
+function demo(){
+  const ref=new Uint8Array(MAX);
+  for(let bank=0;bank<256;bank++){
+    const count=bank<9 ? BANK : bank%17===0 ? 24576 : bank>=32 && bank<44 ? 10000 : 0;
+    for(let i=0;i<count;i++)ref[bank*BANK+i]=(i*29+(i>>5)*7+bank*11)&255;
+  }
+  ref.set(new TextEncoder().encode('STATION 64 / EPISODE 01 / SECTOR MAP / WEST ARRAY'),0xfff0);
+  // Two original 24×21 hi-res antenna frames at the start of bank 03.
+  const antenna=[
+    0x000000,0x008008,0x000100,0x000380,0x100100,0x002000,0x003100,
+    0x002800,0x082400,0x040200,0x060100,0x070080,0x038040,0x01C060,
+    0x00FFC0,0x007F80,0x001C00,0x003600,0x006300,0x00FF80,0x000000
+  ];
+  for(let frame=0;frame<2;frame++){
+    antenna.forEach((row,y)=>{
+      if(frame&&y<7)row|=[0x0000F8,0x000004,0x000072,0x00000A,0x00002A,0,0][y];
+      ref.set([row>>16,row>>8,row],0x30000+frame*64+y*3);
+    });
+  }
+  const data=ref.slice();
+  for(const i of [0xfffe,0x10000,0x10007,0x20088,0x800820,MAX-1])data[i]^=0xff;
+  return {data,ref};
+}
+function validatePage(reply,page){
+  if(reply?.connected!==true || reply.source!=='reader' || !validSize(reply.capacity_bytes) ||
+     page+PAGE>reply.capacity_bytes || reply.address!==hex(page,6) || reply.length!==PAGE ||
+     typeof reply.data!=='string' || !/^[a-fA-F0-9]{512}$/.test(reply.data) ||
+     !Number.isFinite(Date.parse(reply.captured_at)))throw Error('Incomplete or invalid capture');
+  const bytes=Uint8Array.from(reply.data.match(/../g),pair=>parseInt(pair,16));
+  if(crc32(bytes)!==reply.crc32)throw Error('Checksum mismatch');
+  return bytes;
+}
+function readRegions(map,capacity){
+  if(map?.capacity_bytes!==capacity||!Array.isArray(map.regions)||map.regions.length>256)
+    throw Error('Map must match the current capacity and contain up to 256 regions.');
+  const names=new Set();
+  const entries=map.regions.map(item=>{
+    const {name,address,length,state}=item||{};
+    if(Object.keys(item||{}).sort().join()!=='address,length,name,state'||
+       typeof name!=='string'||!/^[ -~]{1,64}$/.test(name)||name.trim()!==name||names.has(name.toLowerCase())||
+       !['allocated','reserved','free','unknown'].includes(state)||
+       typeof address!=='string'||!/^[0-9a-fA-F]{1,6}$/.test(address)||
+       !Number.isInteger(length)||length<=0||parseInt(address,16)+length>capacity)
+      throw Error('Check region names, states, addresses and byte lengths.');
+    names.add(name.toLowerCase());
+    const start=parseInt(address,16);
+    return {name,state,start,end:start+length};
+  }).sort((a,b)=>a.start-b.start);
+  for(let i=1;i<entries.length;i++){
+    if(entries[i].start<entries[i-1].end)throw Error('Regions must not overlap.');
+  }
+  return entries;
+}
+function needle(type,text){
+  if(type==='text'&&/^[ -~]{1,256}$/.test(text))return new TextEncoder().encode(text);
+  if(type==='hex'&&/^(?:[a-fA-F0-9]{2}\s*){1,256}$/.test(text.trim()))
+    return Uint8Array.from(text.match(/[a-fA-F0-9]{2}/g),x=>parseInt(x,16));
+  throw Error('Use 1–256 hex byte pairs or printable ASCII characters.');
+}
+function searchBytes(data,pattern,start,end){
+  const hits=[],prefix=new Uint16Array(pattern.length);
+  let count=0;
+  for(let i=1,j=0;i<pattern.length;i++){
+    while(j&&pattern[i]!==pattern[j])j=prefix[j-1];
+    if(pattern[i]===pattern[j])j++;
+    prefix[i]=j;
+  }
+  for(let i=start,j=0;i<end;i++){
+    while(j&&data[i]!==pattern[j])j=prefix[j-1];
+    if(data[i]===pattern[j])j++;
+    if(j===pattern.length){
+      if(++count<=128)hits.push(i-j+1);
+      j=prefix[j-1];
+    }
+  }
+  return {hits,count};
+}
+function pixelsFor(bytes){
+  const pixels=[];
+  for(const b of bytes)for(let bit=7;bit>=0;bit--)pixels.push((b>>bit)&1);
+  return pixels;
+}
+const $=id=>document.getElementById(id);
+let data,ref,stats,pos=0,sourceName,refName,sample,generation=0;
+const readerAvailable=false;
+let live=false,request=null,capturedPage=-1,expiry=null,staleAt=0;
+const SNAPSHOT_MS=30000;
+const el=(tag,text,css='')=>{
+  const node=document.createElement(tag);
+  node.textContent=text;
+  node.className=css;
+  return node;
+};
+function stopRead(){
+  request?.abort();request=null;
+  clearTimeout(expiry);expiry=null;capturedPage=-1;
+}
+function modeControls(){
+  $('showWatch').hidden=!live;
+  if(!live){
+    if(watching)stopWatch();
+    if(!$('watchPane').hidden)showTool('Search');
+    $('watchHistory').replaceChildren();
+  }
+  $('connection').hidden=$('liveLegend').hidden=!live;
+  $('density').hidden=live;
+  $('connect').hidden=live||!readerAvailable;
+  $('openRef').disabled=live;
+}
+function install(bytes,reference,name,base,isSample){
+  const info=analyze(bytes,reference);
+  const sameSource=bytes===data;
+  mapEpoch++;
+  stopRead();live=false;modeControls();
+  data=bytes;ref=reference;stats=info;sourceName=name;refName=base;sample=isSample;
+  $('mode').textContent=sample?'Sample data':'Local file';
+  $('filename').textContent=$('filename').title=name;
+  $('baseline').textContent=$('baseline').title=refName||'None selected';
+  const count=stats.changes;
+  $('diffs').textContent=ref?(count?count.toLocaleString()+' byte'+(count===1?'':'s'):'Identical'):'No comparison';
+  $('diffs').className=ref?(count?'warn':'ok'):'';
+  $('next').disabled=$('prev').disabled=count===0;
+  $('clear').disabled=!ref;
+  renderMap();
+  go(stats.first<0?0:stats.first);
+  const example=[
+    {name:'Sector header',address:'00FFF0',length:48,state:'allocated'},
+    {name:'Antenna sprites',address:'030000',length:128,state:'allocated'},
+    {name:'Diagnostics',address:'FFFFE0',length:32,state:'reserved'}
+  ];
+  setRegions(sameSource?regions:isSample?readRegions({capacity_bytes:data.length,regions:example},data.length):[]);
+  if(!sameSource){loadMarks();selectPage();$('markName').value=''}
+}
+function renderMap(){
+  $('capacity').textContent=stats.banks.length+' banks · '+(data.length<1048576?data.length/1024+' KiB':data.length/1048576+' MiB');
+  const map=$('map');
+  map.replaceChildren(el('span',''));
+  for(let i=0;i<16;i++)map.append(el('span',hex(i,1),'axis'));
+  for(let b=0;b<256;b++){
+    if(!(b%16))map.append(el('span',hex(b>>4,1),'axis'));
+    const s=stats.banks[b];
+    const cell=el('button','','bank '+(!s?'':live?'unknown':s.diff?'changed':s.used>=BANK/2?'dense':s.used?'filled':''));
+    cell.disabled=!s;
+    cell.tabIndex=-1;
+    cell.setAttribute('aria-pressed','false');
+    cell.title='Bank $'+hex(b)+(s?live?' · unsampled bank, select to read one page':' · '+s.used+' nonzero bytes'+(ref?' · '+s.diff+' different':''):' · unavailable');
+    cell.setAttribute('aria-label',cell.title);
+    cell.id='b'+b;
+    cell.onclick=()=>go(b*BANK);
+    cell.onkeydown=e=>moveKey(e,b,true);
+    map.append(cell);
+  }
+}
+function emptyPage(status){
+  $('capture').textContent=status;
+  $('dump').className='empty';
+  $('dump').replaceChildren(el('span',status));
+  $('dump').removeAttribute('aria-activedescendant');
+  $('detail').replaceChildren(el('span','No current bytes','muted'));
+  $('banknote').textContent='Bank $'+hex(pos>>16)+' · Unknown';
+  clearHits();updateStatus();
+  $('exportInfo').textContent='';
+  $('pageCrc').textContent='';$('position').textContent='No capture';
+}
+function liveCapacity(size){
+  // Unread memory is never displayed or analyzed as zero-filled RAM.
+  data=new Uint8Array(size);
+  stats={banks:Array.from({length:size/BANK},()=>({}))};
+  renderMap();
+  mapEpoch++;setRegions([]);loadMarks();
+}
+function connectReader(){
+  stopRead();fileLoad++;live=true;ref=null;sample=false;sourceName='C64U';refName='';
+  modeControls();
+  $('mode').textContent='Hardware';
+  $('filename').textContent=$('filename').title='C64U · REU2';
+  $('baseline').textContent=$('baseline').title='None';
+  $('diffs').textContent='Page capture';$('diffs').className='';
+  $('next').disabled=$('prev').disabled=$('clear').disabled=true;
+  liveCapacity(MAX);
+  $('capacity').textContent='Capacity unknown';
+  pos=0;selectPage();
+  return readPage();
+}
+async function readPage(){
+  stopRead();
+  const current=new AbortController(),id=++generation,page=pos&~255;
+  request=current;current.page=page;
+  $('cancelRead').disabled=false;$('refresh').disabled=true;
+  selectAddress(pos);
+  emptyPage('Reading '+addr(page)+'…');
+  const timer=setTimeout(()=>current.abort(),35000);
+  try{
+    const response=await fetch('/api/page/'+hex(page,6),{method:'POST',cache:'no-store',
+      signal:current.signal,headers:{'X-REU-Inspector':'1'}});
+    if(!response.ok)throw Error('Reader unavailable');
+    const reply=await response.json();
+    if(!live||current!==request||id!==generation)return;
+    if(current.signal.aborted)throw Error("Timed out");
+    const bytes=validatePage(reply,page);
+    staleAt=Date.parse(reply.captured_at)+SNAPSHOT_MS;
+    if(staleAt<=Date.now()||staleAt>Date.now()+SNAPSHOT_MS+1000)throw Error("Expired");
+    if(data.length!==reply.capacity_bytes)liveCapacity(reply.capacity_bytes);
+    $('capacity').textContent=stats.banks.length+' banks · '+(data.length<1048576?data.length/1024+' KiB':data.length/1048576+' MiB');
+    $('capture').textContent='Captured '+new Date(reply.captured_at).toISOString()+' · 30 s lifetime';
+    data.set(bytes,page);capturedPage=page;
+    expiry=setTimeout(expirePage,Math.max(0,staleAt-Date.now()));
+    go(pos);
+  }catch(error){
+    if(live && current===request)emptyPage(current.signal.aborted?'Timed out · refresh to retry':'Disconnected or invalid capture · check REU2 and refresh');
+  }finally{
+    clearTimeout(timer);
+    if(current===request){
+      request=null;$('cancelRead').disabled=true;$('refresh').disabled=false;
+    }
+  }
+}
+function expirePage(){
+  if(!live||capturedPage===-1)return;
+  stopRead();emptyPage('Capture expired · refresh to read again');
+}
+function selectAddress(value){
+  $('message').textContent='';
+  const old=$('b'+(pos>>16));
+  old.tabIndex=-1;old.setAttribute('aria-pressed','false');
+  pos=Math.max(0,Math.min(data.length-1,value));
+  const bank=pos>>16,page=pos&~255,selected=$('b'+bank);
+  selected.tabIndex=0;selected.setAttribute('aria-pressed','true');
+  $('addr').value=hex(pos,6);
+  $('range').textContent=addr(page)+' – '+addr(page+255);
+  $('back').disabled=page===0;
+  $('forward').disabled=page+PAGE===data.length;
+}
+function go(value){
+  selectAddress(value);
+  const bank=pos>>16,page=pos&~255,s=stats.banks[bank];
+  if(live && request?.page===page && capturedPage<0)return;
+  if(live && page!==capturedPage)return readPage();
+  if(live && Date.now()>=staleAt)return expirePage();
+  updateStatus();
+  $('dump').className='';
+  $('banknote').textContent=live?'Bank $'+hex(bank)+' · 256 bytes captured': 'Bank $'+hex(bank)+' · '+s.used.toLocaleString()+' nonzero bytes'+(ref?' · '+s.diff.toLocaleString()+' different':'');
+  $('pageCrc').textContent='Page CRC32  '+crc32(data.subarray(page,page+PAGE));
+  const diff=ref && data[pos]!==ref[pos];
+  $('position').textContent='Bank $'+hex(bank)+' / Offset $'+hex(pos&65535,4)+
+    (ref?(diff?' · Changed $'+hex(ref[pos])+' → $'+hex(data[pos]):' · Matches reference'):'');
+  $('position').className=diff?'warn':'';
+  const dump=$('dump'),labels=el('div','','line');
+  labels.setAttribute('aria-hidden','true');
+  labels.append(el('span','Offset'));
+  for(let i=0;i<16;i++)labels.append(el('span',hex(i)));
+  labels.append(el('div',$('encoding').value,'chars'));
+  dump.replaceChildren(labels);
+  for(let start=page;start<page+PAGE;start+=16){
+    const row=el('div','','line'+(start===(pos&~15)?' active':''));
+    row.setAttribute('role','row');
+    const chars=el('div','','chars');
+    chars.setAttribute('aria-hidden','true');
+    const heading=el('span',addr(start));
+    heading.setAttribute('role','rowheader');
+    row.append(heading);
+    for(let i=start;i<start+16;i++){
+      const b=data[i],different=ref && ref[i]!==b;
+      const btn=el('button',hex(b),i===pos?'selected':different?'delta':b?'':'zero');
+      btn.tabIndex=-1;
+      btn.setAttribute('role','gridcell');
+      btn.setAttribute('aria-selected',String(i===pos));
+      if(i===pos)btn.id='selectedByte';
+      btn.title=addr(i)+' = $'+hex(b)+(different?' · expected $'+hex(ref[i]):'');
+      btn.setAttribute('aria-label',btn.title);
+      btn.onclick=()=>{go(i);dump.focus({preventScroll:true})};
+      row.append(btn);
+      chars.append(el(i===pos?'em':'span',glyph(b,$('encoding').value==='PETSCII')));
+    }
+    row.append(chars);dump.append(row);
+  }
+  dump.setAttribute('aria-activedescendant','selectedByte');
+  const current=$('selectedByte');
+  if(current.offsetLeft<dump.scrollLeft || current.offsetLeft+current.offsetWidth>dump.scrollLeft+dump.clientWidth){
+    dump.scrollLeft=current.offsetLeft-dump.clientWidth/2;
+  }
+  const detail=$('detail'),b=data[pos];
+  detail.replaceChildren();
+  for(const [label,text] of [['Address',addr(pos)],['Hex','$'+hex(b)],['Decimal',b],['Binary',b.toString(2).padStart(8,'0')],['ASCII',glyph(b)],['PETSCII',glyph(b,true)],['Reference',ref?'$'+hex(ref[pos]):'—']]){
+    const cell=el('div','');
+    cell.append(el('span',label,'key'),el('strong',text,label==='Reference' && ref && ref[pos]!==b?'warn':label==='Hex'?'ok':''));
+    detail.append(cell);
+  }
+}
+function moveKey(e,index,bank=false){
+  if(e.key==='Home'||e.key==='End'){
+    e.preventDefault();
+    const last=e.key==='End',width=bank?16:PAGE;
+    const limit=bank?stats.banks.length:data.length;
+    const base=e.ctrlKey?0:index-index%width;
+    const target=last?Math.min(limit,e.ctrlKey?limit:base+width)-1:base;
+    go(bank?target*BANK:target);
+    if(bank)$('b'+target).focus();
+    return;
+  }
+  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-16,ArrowDown:16,PageUp:-256,PageDown:256}[e.key];
+  if(!step)return;
+  e.preventDefault();
+  if(!bank)return go(index+step);
+  const b=Math.max(0,Math.min(stats.banks.length-1,index+step));
+  go(b*BANK);$('b'+b).focus();
+}
+let regions=[],matches=[],hit=-1,total=0,bookmarks=[],mapEpoch=0;
+const panes=['Search','Regions','Bookmarks','Export','Watch','Trace','Preview'];
+function showTool(name){
+  if(name!=='Watch'&&watching)stopWatch();
+  if(name==='Watch')$('watchAddress').value=hex(pos,6);
+  for(const tool of panes){
+    const button=$('show'+tool),panel=$(tool.toLowerCase()+'Pane');
+    panel.hidden=tool!==name;
+    button.setAttribute('aria-expanded',String(!panel.hidden));
+  }
+  if(name==='Preview')preview();
+  if(name==='Export')selectPage();
+}
+for(const tool of panes){
+  $('show'+tool).onclick=()=>showTool($(tool.toLowerCase()+'Pane').hidden?tool:null);
+}
+function clearHits(){
+  matches=[];hit=-1;total=0;
+  $('nextHit').disabled=$('lastHit').disabled=true;
+  $('hits').textContent='';
+}
+function validWindow(start,end){
+  return start>=0&&end>start&&end<=data.length&&(!live||
+    (capturedPage>=0&&Date.now()<staleAt&&start>=capturedPage&&end<=capturedPage+PAGE));
+}
+function regionAt(index){return regions.find(r=>r.start<=index&&index<r.end)}
+function updateStatus(){
+  displaySymbols();
+  const region=regionAt(pos);
+  const state=!validWindow(pos,pos+1)?'Unknown':!ref?'Unverified':
+    data[pos]===ref[pos]?'Verified against reference':'Changed';
+  $('regionStatus').textContent=(region?region.name+' · '+region.state:'Allocation unknown')+' · '+state;
+  if(!$('previewPane').hidden)preview();
+}
+function option(text,value){
+  const node=el('option',text);
+  node.value=String(value);return node;
+}
+function setRegions(entries){
+  regions=entries;clearHits();
+  $('scope').replaceChildren(option(live?'Captured page':'Entire image',''));
+  $('scope').value='';
+  $('regionJump').replaceChildren();
+  let allocated=0,reserved=0,unknown=data.length;
+  for(const [i,r] of entries.entries()){
+    const title=r.name+' · '+addr(r.start)+' · '+r.state;
+    $('regionJump').append(option(title,i));
+    $('scope').append(option(r.name,i));
+    if(r.state==='allocated')allocated+=r.end-r.start;
+    if(r.state==='reserved')reserved+=r.end-r.start;
+    if(r.state!=='unknown')unknown-=r.end-r.start;
+  }
+  $('regionJump').value='0';
+  $('visitRegion').disabled=$('clearMap').disabled=$('regionJump').disabled=!entries.length;
+  $('totals').textContent=entries.length?
+    allocated.toLocaleString()+' allocated · '+reserved.toLocaleString()+' reserved · '+unknown.toLocaleString()+' unknown bytes':
+    'No map · allocation unknown';
+  for(let b=0;b<stats.banks.length;b++){
+    const node=$('b'+b);
+    const states=new Set(entries.filter(r=>r.end>b*BANK&&r.start<(b+1)*BANK).map(r=>r.state));
+    const flag=states.has('reserved')?'reserved':states.has('allocated')?'allocated':'';
+    node.className=node.className.replace(/ (reserved|allocated)$/,'')+(flag?' '+flag:'');
+    node.title=node.title.split(' · Map ')[0]+(states.size?' · Map '+[...states].join(', '):'');
+    node.setAttribute('aria-label',node.title);
+  }
+  updateStatus();
+}
+$('visitRegion').onclick=()=>go(regions[Number($('regionJump').value)].start);
+$('clearMap').onclick=()=>{mapEpoch++;setRegions([])};
+$('openMap').onclick=()=>$('mapFile').click();
+$('mapFile').onchange=async()=>{
+  const input=$('mapFile'),file=input.files[0];input.value='';
+  if(!file)return;
+  const id=++mapEpoch;
+  try{
+    if(file.size>262144)throw Error('Choose a map up to 256 KiB.');
+    const text=await file.text();
+    if(id!==mapEpoch)return;
+    setRegions(readRegions(JSON.parse(text),data.length));
+    $('message').textContent='';
+  }catch(error){if(id===mapEpoch)$('message').textContent=error.message}
+};
+function selectHit(index){
+  if(!matches.length)return;
+  hit=(index+matches.length)%matches.length;
+  go(matches[hit]);
+  if(!matches.length)return;
+  $('hits').textContent=(hit+1)+' / '+matches.length+(total>matches.length?' of '+total.toLocaleString():'')+' · '+addr(matches[hit]);
+}
+$('searchPane').onsubmit=e=>{
+  e.preventDefault();clearHits();
+  try{
+    const bytes=needle($('findType').value,$('pattern').value);
+    const scope=$('scope').value;
+    const region=scope===''?null:regions[Number(scope)];
+    const start=Math.max(region?.start??0,live?capturedPage:0);
+    const end=Math.min(region?.end??data.length,live?capturedPage+PAGE:data.length);
+    if(!validWindow(start,end))throw Error('Capture a page within the chosen region first.');
+    const result=searchBytes(data,bytes,start,end);
+    matches=result.hits;total=result.count;
+    $('nextHit').disabled=$('lastHit').disabled=matches.length<2;
+    $('message').textContent='';
+    if(matches.length)selectHit(0);
+    else $('hits').textContent='No matches';
+  }catch(error){$('message').textContent=error.message}
+};
+$('nextHit').onclick=()=>selectHit(hit+1);
+$('lastHit').onclick=()=>selectHit(hit-1);
+$('pattern').oninput=$('scope').onchange=clearHits;
+$('findType').onchange=()=>{
+  clearHits();$('pattern').placeholder=$('findType').value==='hex'?'53 54 41 54':'STATION';
+};
+function bookmarkKey(){
+  return 'reu.v1:'+JSON.stringify([live?'reader':sample?'sample':'file',sourceName,data.length]);
+}
+function listMarks(){
+  $('marks').replaceChildren(...bookmarks.map(({label,address},i)=>option(label+' · '+addr(address),i)));
+  $('marks').value='0';
+  $('forget').disabled=$('visit').disabled=$('marks').disabled=!bookmarks.length;
+}
+function loadMarks(){
+  bookmarks=[];$('saved').textContent='';
+  try{
+    const raw=JSON.parse(localStorage.getItem(bookmarkKey())||'[]');
+    if(Array.isArray(raw))bookmarks=raw.filter(m=>typeof m?.label==='string'&&m.label.length<=48&&
+      Number.isInteger(m.address)&&m.address>=0&&m.address<data.length).slice(0,128);
+  }catch{$('saved').textContent='Storage unavailable · session only'}
+  listMarks();
+}
+function saveMarks(){
+  listMarks();
+  try{
+    localStorage.setItem(bookmarkKey(),JSON.stringify(bookmarks));
+    $('saved').textContent='Saved locally';
+  }catch{$('saved').textContent='Storage unavailable · session only'}
+}
+$('bookmarksPane').onsubmit=e=>{
+  e.preventDefault();
+  const label=$('markName').value.trim()||addr(pos);
+  const next=bookmarks.filter(m=>m.label!==label);
+  if(next.length>=128){$('saved').textContent='Remove a bookmark first.';return}
+  bookmarks=[{label,address:pos},...next];saveMarks();$('markName').value='';
+};
+$('visit').onclick=()=>go(bookmarks[Number($('marks').value)].address);
+$('forget').onclick=()=>{bookmarks.splice(Number($('marks').value),1);saveMarks()};
+function selectPage(){
+  $('start').value=hex(pos&~255,6);$('size').value=String(PAGE);$('exportInfo').textContent='';
+}
+$('wholePage').onclick=selectPage;
+$('fromHere').onclick=()=>{
+  $('start').value=hex(pos,6);
+  const left=(live?capturedPage+PAGE:data.length)-pos;
+  $('size').value=String(Math.max(1,Math.min(Number($('size').value)||1,left)));
+  $('exportInfo').textContent='';
+};
+function exportBytes(input,count){
+  const start=parseAddress(input,data.length);
+  if(!/^[0-9]{1,8}$/.test(count)||!validWindow(start,start+Number(count)))
+    throw Error(live?'Choose bytes within the current capture.':'Choose a nonempty range inside the image.');
+  return {bytes:data.slice(start,start+Number(count)),start};
+}
+$('exportPane').onsubmit=e=>{
+  e.preventDefault();
+  try{
+    const {bytes,start}=exportBytes($('start').value,$('size').value);
+    const link=el('a','');
+    link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+    link.download='reu-'+hex(start,6)+'-'+bytes.length+'.bin';
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    $('exportInfo').textContent=bytes.length.toLocaleString()+' bytes · CRC32 '+crc32(bytes);
+  }catch(error){$('exportInfo').textContent=error.message}
+};
+function frameTarget(direction){
+  const sprite=$('format').value==='sprite';
+  const target=pos+direction*(sprite?64:8);
+  return validWindow(target,target+(sprite?63:8))?target:null;
+}
+function stepFrame(direction){
+  // Check again on click in case the capture expired before its timer ran.
+  const target=frameTarget(direction);
+  if(target!==null)go(target);
+  else preview();
+}
+function preview(){
+  const canvas=$('pixels'),sprite=$('format').value==='sprite';
+  const n=sprite?63:8,stride=sprite?64:8;
+  canvas.width=sprite?24:8;canvas.height=sprite?21:8;
+  $('prevFrame').disabled=frameTarget(-1)===null;
+  $('nextFrame').disabled=frameTarget(1)===null;
+  canvas.hidden=!validWindow(pos,pos+n);
+  if(canvas.hidden){
+    $('previewInfo').textContent='Need '+n+' bytes from the cursor in the current image or capture.';
+    return;
+  }
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle=$('paper').value;ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle=$('ink').value;
+  pixelsFor(data.subarray(pos,pos+n)).forEach((bit,i)=>{
+    if(bit)ctx.fillRect(i%canvas.width,Math.floor(i/canvas.width),1,1);
+  });
+  $('previewInfo').textContent=addr(pos)+' · '+n+' bytes · MSB first · '+stride+'-byte step';
+}
+$('format').onchange=$('ink').oninput=$('paper').oninput=preview;
+$('nextFrame').onclick=()=>stepFrame(1);
+$('prevFrame').onclick=()=>stepFrame(-1);
+
+// Replay is metadata navigation. Importing a trace never sends commands.
+const symbolMaps=new Map();
+let symbolGeneration=0;
+function displaySymbols(){
+  if(!symbolMaps.size)return;
+  const event=traceLog?.events[traceIndex];
+  const labels=[];
+  for(const [space,map] of symbolMaps){
+    const addresses=space==='reu'?[hex(pos,6),event?.address,event?.mismatch]:
+      [event?.checkpoint,event?.c64];
+    const hits=map.matches.filter(m=>addresses.includes(m.address));
+    for(const m of hits.slice(0,8)){
+      labels.push(space.toUpperCase()+' $'+m.address+' '+(m.scope?m.scope+'::':'')+
+        (m.name??'')+(m.file?' · '+m.file+' line '+m.line:' · source unavailable'));
+    }
+    if(hits.length>8)labels.push('+'+(hits.length-8)+' more');
+    if(!hits.length)labels.push(space.toUpperCase()+' · no matching symbol');
+  }
+  $('symbolInfo').textContent=labels.join(' / ');
+}
+$('openSymbols').onclick=()=>$('symbolFile').click();
+$('clearSymbols').onclick=()=>{
+  symbolGeneration++;symbolMaps.clear();$('symbolInfo').textContent='Symbols cleared';
+  $('clearSymbols').disabled=true;
+};
+$('symbolFile').onchange=async()=>{
+  const input=$('symbolFile'),file=input.files[0],id=++symbolGeneration;
+  input.value='';if(!file)return;
+  try{
+    if(file.size>1048576)throw Error('Symbol map exceeds 1 MiB');
+    const map=JSON.parse(await file.text());
+    if(id!==symbolGeneration)return;
+    const pattern=map.space==='c64'?/^[0-9A-F]{4}$/:/^[0-9A-F]{6}$/;
+    if(map.format!=='LDS1'||!['reu','c64'].includes(map.space)||!Array.isArray(map.matches)||
+       map.matches.length>1024||map.matches.some(m=>typeof m.address!=='string'||!pattern.test(m.address)))
+      throw Error('Expected asm_symbols JSON');
+    symbolMaps.set(map.space,map);$('clearSymbols').disabled=false;displaySymbols();
+  }catch(error){if(id===symbolGeneration)$('message').textContent=error.message}
+};
+let traceLog=null, traceIndex=0, traceGeneration=0;
+function setTrace(log){
+  if(log?.format!=='DMT1'||!['mcp','assembly','fixture'].includes(log.source)||
+     !Number.isSafeInteger(log.dropped)||log.dropped<0||typeof log.saturated!=='boolean'||
+     !Array.isArray(log.events)||log.events.length>128)throw Error('Invalid DMT1 trace');
+  let last=0;
+  for(const e of log.events){
+    const first=parseInt(e.address,16);
+    if(typeof e.address!=='string'||!/^[0-9a-f]{6}$/i.test(e.address)||
+       !Number.isInteger(e.length)||e.length<1||first+e.length>MAX||
+       (log.source==='fixture'?e.length!==4096:e.length>256)||
+       typeof e.c64!=='string'||!/^[0-9a-f]{4}$/i.test(e.c64)||
+       !Number.isSafeInteger(e.sequence)||e.sequence<=last||e.source!==log.source||
+       typeof e.direction!=='string'||e.direction.length>32||
+       !['passed','failed','unchecked','unconfirmed'].includes(e.verification)||
+       (e.source==='fixture'?
+          (typeof e.checkpoint!=='string'||!/^[0-9A-F]{4}$/.test(e.checkpoint)||
+           parseInt(e.c64,16)+e.length>65536):
+        e.source==='assembly'?(!Number.isInteger(e.jiffy)||e.jiffy<0||e.jiffy>=MAX):
+          (typeof e.timestamp!=='string'||!Number.isFinite(Date.parse(e.timestamp))||
+           !Number.isSafeInteger(e.duration_us)||e.duration_us<0))||
+       (e.mismatch!==undefined&&(typeof e.mismatch!=='string'||!/^[0-9a-f]{6}$/i.test(e.mismatch)||
+          parseInt(e.mismatch,16)<first||parseInt(e.mismatch,16)>=first+e.length)))
+      throw Error('Malformed or unordered DMA event');
+    last=e.sequence;
+  }
+  traceLog=log;
+  traceIndex=0;
+  renderTrace();
+}
+function renderTrace(){
+  const list=traceLog.events;
+  displaySymbols();
+  $('traceInfo').textContent=traceLog.source==='fixture'?
+    'Synthetic fixture · '+list.length+' modeled transfers · offline replay':
+    traceLog.source+' · '+list.length+' observed · '+
+    (traceLog.saturated?'at least ':'')+traceLog.dropped+' dropped · other DMA unobserved';
+  $('traceList').replaceChildren(...list.map((e,i)=>option(
+    '#'+e.sequence+' · '+e.direction+' · $'+e.address+' · '+e.verification,i)));
+  $('traceList').value=String(traceIndex);
+  $('traceList').disabled=$('locate').disabled=!list.length;
+  $('saveTrace').disabled=false;
+  $('prevEvent').disabled=traceIndex===0;
+  $('nextEvent').disabled=traceIndex+1>=list.length;
+  $('nextFailure').disabled=!list.some(problem);
+  const e=list[traceIndex];
+  $('transfer').className=e&&problem(e)?'warn':'muted';
+  $('transfer').textContent=e?e.direction+' · C64 $'+e.c64+' · REU $'+e.address+
+    '–'+addr(parseInt(e.address,16)+e.length-1)+' · '+e.length+' bytes · '+e.verification+
+    (e.mismatch?' at $'+e.mismatch:'')+' · '+(e.source==='fixture'?'modeled · checkpoint $'+e.checkpoint:
+    e.source==='assembly'?'jiffy '+e.jiffy:
+    e.timestamp+' · '+e.duration_us+' µs'):'No recorded transfers';
+}
+function problem(e){return ['failed','unconfirmed'].includes(e.verification)}
+function locateEvent(){
+  const e=traceLog.events[traceIndex],start=parseInt(e.mismatch??e.address,16);
+  if(start>=data.length){$('message').textContent='Outside current memory source';return}
+  if(live&&!validWindow(start,start+1)){
+    $('message').textContent='Capture '+addr(start)+' explicitly to inspect live bytes.';return;
+  }
+  go(start);
+}
+function stepEvent(i){
+  traceIndex=i;renderTrace();locateEvent();
+}
+$('traceList').onchange=()=>stepEvent(Number($('traceList').value));
+$('prevEvent').onclick=()=>stepEvent(traceIndex-1);
+$('nextEvent').onclick=()=>stepEvent(traceIndex+1);
+$('nextFailure').onclick=()=>{
+  const list=traceLog.events;
+  for(let i=1;i<=list.length;i++){
+    const target=(traceIndex+i)%list.length;
+    if(problem(list[target]))return stepEvent(target);
+  }
+};
+$('locate').onclick=locateEvent;
+async function readTrace(read){
+  const generation=++traceGeneration;
+  try{
+    const log=await read();
+    if(generation===traceGeneration){setTrace(log);$('message').textContent=''}
+  }catch(error){if(generation===traceGeneration)$('message').textContent=error.message}
+}
+$('openTrace').onclick=()=>$('traceFile').click();
+$('traceFile').onchange=()=>{
+  const file=$('traceFile').files[0];$('traceFile').value='';
+  if(file)return readTrace(async()=>{
+    if(file.size>131072)throw Error('Trace exceeds 128 KiB');
+    return JSON.parse(await file.text());
+  });
+};
+$('getTrace').hidden=!readerAvailable;
+$('getTrace').onclick=()=>readTrace(async()=>{
+  const response=await fetch('/api/trace',{method:'POST',headers:{'X-REU-Inspector':'1'}});
+  if(!response.ok)throw Error('Trace unavailable');
+  return response.json();
+});
+$('saveTrace').onclick=()=>{
+  const link=el('a','');
+  link.download='dma-trace.json';
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(traceLog)],{type:'application/json'}));
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+};
+
+// Watch samples are timestamped history, separate from the page capture.
+let watching=null;
+async function watchRequest(action,token){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),100000);
+  try{
+    const reply=await fetch('/api/watch/'+action+'/'+token,{method:'POST',cache:'no-store',
+      signal:controller.signal,headers:{'X-REU-Inspector':'1'},keepalive:action==='stop'});
+    if(!reply.ok)throw Error('Watch unavailable or expired · check REU2');
+    return await reply.json();
+  }finally{clearTimeout(timer)}
+}
+function watchControls(){
+  for(const id of ['watchStart','watchAddress','watchLength','watchRate','watchLimit'])
+    $(id).disabled=!!watching;
+  $('watchPause').disabled=!watching?.id||watching.pending;
+  $('watchPause').textContent=watching?.paused?'Resume':'Pause';
+  $('watchStop').disabled=!watching;
+}
+function stopWatch(reason='Stopped'){
+  const old=watching;
+  watching=null;watchControls();
+  $('watchStatus').textContent=reason;
+  if(old?.id)return watchRequest('stop',old.id).catch(()=>{});
+}
+function displaySample(w,s){
+  if(s.id!==w.id||s.source!=='reader'||s.sequence!==w.sequence+1||
+     s.address!==w.address||s.length!==w.length||!validSize(s.capacity_bytes)||
+     parseInt(w.address,16)+s.length>s.capacity_bytes||
+     typeof s.data!=='string'||s.data.length!==s.length*2||!/^[0-9a-f]+$/i.test(s.data)||
+     !Number.isFinite(Date.parse(s.timestamp))||!Array.isArray(s.changes)||
+     !Number.isSafeInteger(s.missed)||s.missed<0||typeof s.gap!=='boolean'||
+     !['active','stopped'].includes(s.state))throw Error('Invalid watch sample');
+  const bytes=Uint8Array.from(s.data.match(/../g),x=>parseInt(x,16));
+  if(crc32(bytes)!==s.crc32)throw Error('Watch checksum mismatch');
+  w.sequence=s.sequence;
+  const row=el('li','#'+s.sequence+' · '+s.timestamp+' · CRC32 '+s.crc32+
+    (s.gap?' · GAP ('+s.missed+' missed)':'')+' · '+
+    (s.baseline?'Baseline':s.changes.length+' changed')+
+    s.changes.slice(0,16).map(c=>' · $'+c.address+' '+c.before+'→'+c.after).join('')+
+    (s.changes.length>16?' · first 16 shown':''),s.gap?'warn':'');
+  w.rows.unshift(row);w.rows.length=Math.min(12,w.rows.length);
+  $('watchHistory').replaceChildren(...w.rows);
+  $('watchStatus').textContent='Watching $'+w.address+' · '+w.length+' bytes · #'+s.sequence;
+}
+async function pump(w){
+  try{
+    while(watching===w&&!w.paused){
+      const sample=await watchRequest('next',w.id);
+      if(watching!==w||sample.state==='paused')return;
+      displaySample(w,sample);
+      if(sample.state==='stopped'){
+        watching=null;watchControls();$('watchStatus').textContent='Sample limit reached';return;
+      }
+    }
+  }catch(error){if(watching===w)stopWatch('Stopped · gap · '+error.message)}
+}
+$('watchStart').onclick=async()=>{
+  if(!live||watching)return;
+  const w={sequence:0,rows:[],pending:true};
+  watching=w;watchControls();
+  $('watchHistory').replaceChildren();
+  $('watchStatus').textContent='Starting…';
+  try{
+    w.address=hex(parseAddress($('watchAddress').value,data.length),6);
+    w.length=Number($('watchLength').value);
+    const rate=Number($('watchRate').value),limit=Number($('watchLimit').value);
+    if(![w.length,rate,limit].every(Number.isInteger)||w.length<1||w.length>256||
+       rate<500||rate>60000||limit<1||limit>1000||parseInt(w.address,16)+w.length>data.length)
+      throw Error('Use 1–256 bytes in range, 500–60000 ms and 1–1000 samples');
+    const result=await watchRequest('start',[w.address,w.length,rate,limit].join('-'));
+    if(!/^[a-f0-9]{32}$/.test(result.id))throw Error('Invalid watch ID');
+    w.id=result.id;
+    if(watching!==w)return watchRequest('stop',w.id).catch(()=>{});
+    w.pending=false;watchControls();
+    w.poll=pump(w);
+  }catch(error){if(watching===w)stopWatch(error.message)}
+};
+$('watchPause').onclick=async()=>{
+  const w=watching;
+  if(!w?.id||w.pending)return;
+  w.pending=true;watchControls();
+  try{
+    if(!w.paused){
+      w.paused=true;
+      await watchRequest('pause',w.id);
+      await w.poll;
+      if(watching===w)$('watchStatus').textContent='Paused · next sample will report a gap';
+    }else{
+      await watchRequest('resume',w.id);
+      if(watching!==w)return;
+      w.paused=false;w.poll=pump(w);
+      $('watchStatus').textContent='Resuming…';
+    }
+  }catch(error){if(watching===w)stopWatch('Stopped · gap · '+error.message)}
+  finally{w.pending=false;watchControls()}
+};
+$('watchStop').onclick=()=>stopWatch();
+
+let fileLoad=0;
+function loadSample(){
+  fileLoad++;
+  const example=demo();
+  install(example.data,example.ref,'episode-01.reu','expected.reu',true);
+}
+async function load(input,compare){
+  const file=input.files[0];
+  input.value='';
+  if(!file)return;
+  const id=++fileLoad;
+  try{
+    if(!/\.reu$/i.test(file.name)||!validSize(file.size))throw Error('Choose a full .reu image of 128 KiB to 16 MiB, in powers of two.');
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(id!==fileLoad)return;
+    if(bytes.length!==file.size)throw Error('The file changed during the read. Try again.');
+    if(compare)install(data,bytes,sourceName,file.name,sample);
+    else install(bytes,null,file.name,'',false);
+  }catch(err){if(id===fileLoad)$('message').textContent=err.message}
+}
+$('jump').onsubmit=e=>{
+  e.preventDefault();
+  try{go(parseAddress($('addr').value,data.length))}
+  catch(err){$('message').textContent=err.message}
+};
+$('open').onclick=()=>$('file').click();
+$('openRef').onclick=()=>$('ref').click();
+$('file').onchange=()=>load($('file'),false);
+$('ref').onchange=()=>load($('ref'),true);
+$('sample').onclick=loadSample;
+$('connect').onclick=connectReader;
+$('refresh').onclick=readPage;
+$('disconnect').onclick=loadSample;
+$('cancelRead').onclick=()=>{
+  stopRead();emptyPage('Cancelled · refresh to retry');
+  $('cancelRead').disabled=true;$('refresh').disabled=false;
+};
+document.onvisibilitychange=()=>{
+  if(Date.now()>=staleAt)expirePage();
+  if(document.hidden&&watching)stopWatch('Stopped · viewer hidden');
+};
+$('clear').onclick=()=>{fileLoad++;const keep=pos;install(data,null,sourceName,'',sample);go(keep)};
+$('dump').onkeydown=e=>moveKey(e,pos);
+$('encoding').onchange=()=>go(pos);
+$('back').onclick=()=>go(pos-PAGE);
+$('forward').onclick=()=>go(pos+PAGE);
+$('prev').onclick=()=>go(nextDiff(data,ref,pos,-1));
+$('next').onclick=()=>go(nextDiff(data,ref,pos,1));
+showTool("Search");
+loadSample();
+</script>
+</html>

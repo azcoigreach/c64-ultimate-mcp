@@ -16,6 +16,10 @@ The C64 Ultimate MCP is structured around a Model Context Protocol (MCP) server 
 3. **Response Handling**: Results are returned to the client, including diagnostics and execution results.
 
 ## Developer Workflows
+### Branches and build numbers
+
+Follow [the build workflow](../BUILDS.md). Branch from `dev` into `feature/<name>` and target `dev`. Advance the minor only when a milestone closes. Use the GitHub PR number as the build number. Create a major.minor tag only for an explicitly selected release.
+
 ### Setting Up the Environment
 1. Clone the repository:
    ```bash

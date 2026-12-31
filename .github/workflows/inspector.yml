@@ -1,0 +1,62 @@
+name: REU inspector tests
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - "inspector/**"
+      - "src/**"
+      - "examples/**"
+      - "scripts/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - ".github/workflows/inspector.yml"
+permissions:
+  contents: read
+jobs:
+  inspector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install the package and test the bundled viewer
+        run: |
+          python -m pip install ".[test]"
+          python - <<'PY'
+          from pathlib import Path
+          import asyncio
+          from importlib.metadata import version
+          import c64_ultimate_mcp as server
+          from importlib.resources import files
+          from inspector_server import viewer
+
+          # Chrome exercises the exact HTML bundled with the installed server.
+          bundled = files("c64u_inspector").joinpath("index.html").read_bytes()
+          assert bundled == Path("inspector/index.html").read_bytes()
+          assert version("c64-ultimate-mcp") == server.__version__
+          assert server.__version__ in viewer()
+          tools = {tool.name for tool in asyncio.run(server.list_tools())}
+          assert {"asm_symbols", "debug_checkpoint", "turbo_get", "turbo_set", "benchmark"} <= tools
+          assert {"dma_trace", "reu_dump", "reu_snapshot", "reu_diff", "reu_watch"} <= tools
+          PY
+      - name: Require the assembler, linker and C64 emulator
+        run: |
+          sudo add-apt-repository -y -n multiverse
+          sudo apt-get update
+          sudo apt-get install -y cc65 vice
+          command -v ca65
+          command -v ld65
+          command -v x64sc
+          x64sc -version
+      - name: Run Python suite including real loopback and exclusive ownership
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Check the model and rendered UI handlers
+        run: node --test tests/*.test.cjs
+      - name: Check native file input, keyboard navigation, layout and canvas in Chrome
+        run: npx --yes --package=@web/test-runner@0.18.3 web-test-runner tests/inspector.browser.js
