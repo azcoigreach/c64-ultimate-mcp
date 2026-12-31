@@ -46,7 +46,7 @@ load_dotenv(os.path.abspath(_env_path), override=False)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("c64-ultimate-mcp")
 
-__version__ = "0.5.34"
+__version__ = "0.5.35"
 app = Server("c64-ultimate-mcp", version=__version__)
 
 # Configuration - can be overridden via environment variables
@@ -814,7 +814,9 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageCo
         return await _dispatch_tool(name, arguments)
     async with reu.MACHINE.lock:
         # Check after acquiring the lock, including for calls queued before a failure.
-        if not (name == "read_memory" and reu.scratch_read(arguments)):
+        checking_checkpoint = (name == "debug_checkpoint" and arguments.get("action") == "status"
+                               and reu.MACHINE.checkpoint_pending is not None)
+        if not checking_checkpoint and not (name == "read_memory" and reu.scratch_read(arguments)):
             try:
                 reu.MACHINE.require_ready()
             except RuntimeError as exc:

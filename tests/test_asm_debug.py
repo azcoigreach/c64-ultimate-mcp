@@ -1,3 +1,5 @@
+import asyncio
+import json
 import os
 from pathlib import Path
 import shutil
@@ -7,6 +9,8 @@ import unittest
 from unittest.mock import patch
 
 import asm_debug
+import c64_ultimate_mcp as server
+import reu
 
 
 class Symbols(unittest.TestCase):
@@ -67,3 +71,68 @@ class Checkpoints(unittest.IsolatedAsyncioTestCase):
         result = await asm_debug.checkpoint(args, read, send)
         self.assertEqual(result["state"], "detached")
         self.assertEqual(writes,[13,15])
+
+    async def test_lost_checkpoint_action_blocks_mutations_until_confirmed(self):
+        for action, failure in [("resume", asyncio.CancelledError), ("detach", ConnectionError)]:
+            with self.subTest(action=action), patch.object(reu, "MACHINE", reu.MachineSession()):
+                box = bytearray.fromhex("42503031ca6500010101003412000000")
+                writes = []
+
+                async def get(path, **kwargs):
+                    return {"data": box.hex()}
+
+                async def put(path, address, data):
+                    i = int(address, 16) - asm_debug.MAILBOX
+                    writes.append(i)
+                    box[i:i+len(data)//2] = bytes.fromhex(data)
+                    if i == 15:
+                        raise failure
+                    return {"errors": []}
+
+                mailbox = reu.Mailbox(get, put, reu.MAX_SIZE)
+                args = dict(action=action, build="CA650001", sequence=1, confirm=True)
+                with self.assertRaises(failure):
+                    await asm_debug.checkpoint(args, mailbox.read, mailbox.send)
+                with (patch.object(server, "api_get", get), patch.object(server, "api_put", put)):
+                    reply = await server.call_tool("reset_machine", {})
+                    self.assertIn("blocked", reply[0].text)
+                    status = dict(action="status", build="CA650001")
+                    reply = await server.call_tool("debug_checkpoint", status)
+                    self.assertEqual(json.loads(reply[0].text)["pending"], action)
+                    box[4] ^= 1
+                    with self.assertRaises(RuntimeError):
+                        await reu.MACHINE.reconcile(get)
+                    box[4] ^= 1
+                    with self.assertRaises(RuntimeError):
+                        await reu.MACHINE.reconcile(get)
+                    if action == "resume":
+                        box[9] = 2
+                        reply = await server.call_tool("debug_checkpoint", status)
+                        self.assertEqual(json.loads(reply[0].text)["sequence"], 2)
+                    else:
+                        box[8] = 2
+                        self.assertTrue(await reu.MACHINE.reconcile(get))
+                    reu.MACHINE.require_ready()
+                    self.assertEqual(writes, [13, 15])
+
+    async def test_cancel_before_action_delivery_recovers_on_automatic_detach(self):
+        box = bytearray.fromhex("42503031ca6500010101003412000000")
+
+        async def read(addr, length):
+            return bytes(box)
+
+        async def send(addr, data):
+            if addr == asm_debug.MAILBOX+15:
+                raise asyncio.CancelledError
+            box[13:15] = data
+
+        with patch.object(reu, "MACHINE", reu.MachineSession()):
+            args = dict(action="resume", build="CA650001", confirm=True, sequence=1)
+            with self.assertRaises(asyncio.CancelledError):
+                await asm_debug.checkpoint(args, read, send)
+            self.assertEqual(box[15], 0)
+            status = dict(action="status", build=args["build"])
+            self.assertEqual((await asm_debug.checkpoint(status, read, send))["pending"], "resume")
+            box[8] = 2  # bp_tick falls through to bp_detach after eight wraps.
+            self.assertEqual((await asm_debug.checkpoint(status, read, send))["state"], "detached")
+            reu.MACHINE.require_ready()

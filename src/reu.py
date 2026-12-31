@@ -117,8 +117,10 @@ class PendingCommand:
 
 @dataclass
 class PendingStage:
-    """Only the token may be outstanding. No DMA command has been sent."""
+    """Staging may be outstanding. No DMA command has been sent."""
     idle_fields: bytes
+    payload: bytes = field(default=b"", repr=False)
+    token: int | None = None
     restore_failed: bool = False
 
     def check_completion(self, header):
@@ -126,7 +128,24 @@ class PendingStage:
             self.restore_failed = True
             raise dma_trace.TerminalFailure("RESTORE FAILED. Preserve the backup at $C200.")
         if header[5:] != self.idle_fields:
-            raise RuntimeError("Unconfirmed watch staging rollback")
+            raise RuntimeError("Unconfirmed REU staging")
+
+    async def rollback_token(self, box):
+        # This record exists only before the command byte has been attempted.
+        if self.token is None:
+            raise RuntimeError("No unissued request token to roll back")
+        raw = await box.header()
+        if raw[5:] == self.idle_fields:
+            return  # A previous rollback may already have succeeded.
+        expected = self.idle_fields[:1] + bytes([self.token]) + self.idle_fields[2:]
+        if raw[5:] != expected or raw[5] != 0 or raw[6] == raw[7]:
+            raise RuntimeError("Staged request changed. Refusing rollback.")
+        if self.payload and await box.readback(raw, len(self.payload)) != self.payload:
+            raise RuntimeError("Staged payload changed. Refusing rollback.")
+        await box.heartbeat(raw)
+        # Restore only req to its previous acknowledged value. The caller
+        # rechecks the full idle header and heartbeat before clearing pending.
+        await box.send(BOX + 6, self.idle_fields[1:2])
 
 
 @dataclass
@@ -134,12 +153,15 @@ class MachineSession:
     """The hardware can outlive its caller. Access pending only under lock."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     pending: PendingCommand | PendingStage | None = None
+    checkpoint_pending: object | None = None
     benchmark_pending: object | None = None
     turbo_original: int | None = None
     watches: reu_watch.Watches = field(default_factory=reu_watch.Watches)
     history: dma_trace.History = field(default_factory=dma_trace.History)
 
     def require_ready(self):
+        if self.checkpoint_pending is not None:
+            raise RuntimeError("Device blocked by unconfirmed BP01 action. Check debug_checkpoint status.")
         if self.benchmark_pending is not None:
             raise RuntimeError("Unconfirmed TB01 command. Check with reu_detect before retrying.")
         if self.pending is not None:
@@ -148,7 +170,17 @@ class MachineSession:
             raise RuntimeError("Device blocked by an unconfirmed REU command. "
                                "Use reu_detect to check completion before retrying.")
 
-    async def reconcile(self, get):
+    async def reconcile(self, get, *, rollback_put=None):
+        if rollback_put is not None:
+            if not isinstance(self.pending, PendingStage) or self.pending.token is None:
+                raise RuntimeError("No unissued request token to roll back")
+            if self.pending.restore_failed:
+                self.require_ready()
+            await self.pending.rollback_token(Mailbox(get, rollback_put, MAX_SIZE))
+        if self.checkpoint_pending is not None:
+            await self.checkpoint_pending.confirm(Mailbox(get, None, MAX_SIZE).read)
+            self.checkpoint_pending = None
+            return True
         if self.benchmark_pending is not None:
             await self.benchmark_pending.confirm(Mailbox(get, None, MAX_SIZE))
             self.benchmark_pending = None
@@ -157,9 +189,18 @@ class MachineSession:
             return False
         if self.pending.restore_failed:
             self.require_ready()
-        # Read only. Never resend an ambiguous command or trust an idle flag alone.
+        # Confirmation is always read-only. Never resend a DMA command.
         try:
-            await Mailbox(get, None, MAX_SIZE).idle(self.pending)
+            box = Mailbox(get, None, MAX_SIZE)
+            ready = await box.idle(self.pending)
+            if isinstance(self.pending, PendingCommand):
+                # Confirm the buffer is readable under the same completion.
+                # This never declares a lost transfer's original payload verified.
+                await box.readback(ready, self.pending.target[3] or PAGE)
+            elif self.pending.payload:
+                expected = self.pending.payload
+                if await box.readback(ready, len(expected)) != expected:
+                    raise RuntimeError("Unconfirmed staging buffer")
         except RuntimeError as exc:
             if self.pending.restore_failed:
                 self.require_ready()
@@ -222,6 +263,9 @@ class Mailbox:
             raise RuntimeError("RESTORE FAILED. Stop and preserve the backup at $C200.")
         elif header[12] > 1:
             raise RuntimeError("Previous DMA error. Inspect the backup before restarting.")
+        return await self.heartbeat(header)
+
+    async def heartbeat(self, header):
         for _ in range(4):
             await asyncio.sleep(0.03)
             fresh = await self.header()
@@ -252,20 +296,25 @@ class Mailbox:
         if self.watch_inactive():
             raise dma_trace.NotIssued
         if operation != FETCH:
-            await self.send(BUFFER, payload)
+            # Record only the prefix sent so far. Cancellation during the
+            # first PUT must not require a second, never-sent fragment.
+            for i in range(0, size, 128):
+                self.pending = PendingStage(fresh[5:], payload[:i+128])
+                await self.send(BUFFER+i, payload[i:i+128])
             if await self.read(BUFFER, size) != payload:
                 raise RuntimeError("Staging data mismatch. Command not issued.")
             if (await self.header())[5:] != fresh[5:]:
                 raise RuntimeError("Lost ownership during staging")
         token = (fresh[7] + 1) & 255
         target = start.to_bytes(3, "little") + bytes([size % PAGE])
+        # Hold the interlock across the target PUT as well as token staging.
+        self.pending = PendingStage(fresh[5:8] + target + fresh[12:], payload or b"")
         await self.send(BOX + 8, target)
         if self.watch_inactive():
+            self.pending.check_completion(await self.header())
+            self.pending = None
             raise dma_trace.NotIssued
-        if self.subscription is not None:
-            # Hold a read-only recovery record across token staging, rollback
-            # and verification, including cancellation or loss of either reply.
-            self.pending = PendingStage(fresh[5:8] + target + fresh[12:])
+        self.pending.token = token
         await self.send(BOX + 6, bytes([token]))
         staged = await self.header()
         if staged[5:12] != bytes([0, token, fresh[7]]) + target:
@@ -295,11 +344,15 @@ class Mailbox:
         else:
             raise TimeoutError("REU helper timed out")
         status = self.pending.check_completion(ready)
+        data = await self.readback(ready, size)
         self.pending = None
+        return data, status
+
+    async def readback(self, ready, size):
         data = await self.read(BUFFER, size)
         if (await self.header())[5:] != ready[5:]:
             raise RuntimeError("Helper changed during data transfer")
-        return data, status
+        return data
 
     async def fetch(self, start, length, expected=None):
         result = bytearray()
@@ -388,6 +441,11 @@ def definitions():
             description += " Reader mode requires the dedicated REU2 helper."
         schema = {"type": "object", "properties": props,
                   "required": [k for k in props if k != "image"], "additionalProperties": False}
+        if name == "reu_detect":
+            props["rollback_staged_token"] = {
+                "type": "boolean", "const": True,
+                "description": "Explicitly restore only an unissued token on a matching idle REU2 helper."}
+            description += " Read-only unless rollback_staged_token=true. Never replays DMA."
         if "image" in props:
             schema.update({"if": {"properties": {"source": {"const": "reader"}}},
                            "then": {"properties": {"image": False}},
@@ -501,8 +559,14 @@ async def execute(name, args, get, put, *, subscription=None):
     if name == "reu_detect":
         async with MACHINE.lock:
             result = await hardware()
-            if await MACHINE.reconcile(get):
-                result["completion_confirmed"] = True
+            rollback = args.get("rollback_staged_token", False)
+            if rollback is not False:
+                if (rollback is not True or os.getenv("C64_REU_READER") != "1"
+                        or not result["enabled"] or put is None):
+                    raise ValueError("Rollback requires explicit opt-in and the dedicated reader")
+            staged = isinstance(MACHINE.pending, PendingStage)
+            if await MACHINE.reconcile(get, rollback_put=put if rollback else None):
+                result["staging_cleared" if staged else "completion_confirmed"] = True
             return result
     commands = {"reu_read": FETCH, "reu_checksum": FETCH, "reu_verify": FETCH,
                 "reu_compare": COMPARE, "reu_write": STASH, "reu_test": TEST}

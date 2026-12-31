@@ -6,6 +6,7 @@ Completed milestone IDs: 1, 2, 3, 4
 
 | Build | Pull request | Changes |
 | --- | --- | --- |
+| 0.5.35 | [#35](https://github.com/azcoigreach/c64-ultimate-mcp/pull/35) | Protect pending checkpoint actions and all REU staging and readback paths. |
 | 0.5.34 | [#34](https://github.com/azcoigreach/c64-ultimate-mcp/pull/34) | Stop inactive watch reads before DMA dispatch and validate source-specific image paths for release #33. |
 | 0.5.32 | [#32](https://github.com/azcoigreach/c64-ultimate-mcp/pull/32) | [Phase 4](https://github.com/azcoigreach/c64-ultimate-mcp/milestone/4) completed. Verify installed tools and PAK fault diagnosis in Chrome. |
 | 0.4.31 | [#31](https://github.com/azcoigreach/c64-ultimate-mcp/pull/31) | Station 64 multi-bank transfer fixture, source diagnosis and complete image checks in VICE. |
